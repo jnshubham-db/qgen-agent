@@ -1,0 +1,20 @@
+# Root workspace configuration for LiveCodingAgent monorepo
+# This file configures uv to manage both packages as a workspace
+
+[project]
+name = "livecoding-workspace"
+version = "0.1.0"
+description = "Monorepo workspace for LiveCoding Agent and App"
+requires-python = ">=3.11"
+
+# No dependencies at workspace level - each package manages its own
+dependencies = []
+
+[tool.uv]
+# Define workspace members - uv will discover and manage these packages
+workspace = { members = ["livecoding-agent", "livecoding-agent-app"] }
+
+# Workspace sources for local development
+# This allows packages to reference each other by name
+[tool.uv.sources]
+livecoding-agent = { workspace = true }

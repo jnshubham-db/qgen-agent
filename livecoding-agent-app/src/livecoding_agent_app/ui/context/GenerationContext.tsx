@@ -1,0 +1,676 @@
+/**
+ * Global context for generation state management.
+ * Manages streaming events, node statuses, and per-node logs.
+ * 
+ * Key features:
+ * - Maps call_id to individual question nodes for proper log routing
+ * - Persists state to sessionStorage for page refresh resilience
+ * - Uses atomic state updates to prevent graph flickering
+ */
+
+import { createContext, useContext, useState, useCallback, useRef, ReactNode, useEffect } from 'react';
+import type { AgentConfig, StreamingEvent, NodeStatus } from '@/components/workflow/types';
+import { mapEventToReactFlowNodeId } from '@/components/workflow/ReactFlowGraph';
+
+const SESSION_STORAGE_KEY = 'qgen-generation-state';
+
+interface GenerationState {
+  isGenerating: boolean;
+  config: AgentConfig | null;
+  events: StreamingEvent[];
+  nodeStatuses: Record<string, NodeStatus>;
+  nodeLogs: Record<string, StreamingEvent[]>;  // Per-node log accumulation
+  error: string | null;
+  executionId: string | null;
+  notebooks: Array<{ filename: string; path: string; is_solution: boolean; workspace_url: string }>;
+}
+
+interface GenerationContextValue extends GenerationState {
+  startGeneration: (config: AgentConfig) => Promise<void>;
+  stopGeneration: () => void;
+  clearGeneration: () => void;
+  getNodeLogs: (nodeId: string) => StreamingEvent[];
+}
+
+const DEFAULT_STATE: GenerationState = {
+  isGenerating: false,
+  config: null,
+  events: [],
+  nodeStatuses: {},
+  nodeLogs: {},
+  error: null,
+  executionId: null,
+  notebooks: [],
+};
+
+/**
+ * Load persisted state from sessionStorage.
+ * Returns DEFAULT_STATE if nothing is stored or if there's an error.
+ */
+function loadPersistedState(): GenerationState {
+  try {
+    const stored = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      // If it was generating before, mark as not generating (connection lost)
+      // but keep all the accumulated data for display
+      return {
+        ...parsed,
+        isGenerating: false, // Connection is lost on refresh
+      };
+    }
+  } catch (e) {
+    console.warn('Failed to load generation state from sessionStorage:', e);
+  }
+  return DEFAULT_STATE;
+}
+
+/**
+ * Persist state to sessionStorage.
+ * Only persists if there's meaningful data (events or config).
+ */
+function persistState(state: GenerationState): void {
+  try {
+    // Only persist if there's meaningful data
+    if (state.events.length > 0 || state.config) {
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(state));
+    } else {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch (e) {
+    console.warn('Failed to persist generation state to sessionStorage:', e);
+  }
+}
+
+const GenerationContext = createContext<GenerationContextValue | undefined>(undefined);
+
+export function useGeneration() {
+  const context = useContext(GenerationContext);
+  if (!context) {
+    throw new Error('useGeneration must be used within a GenerationProvider');
+  }
+  return context;
+}
+
+interface GenerationProviderProps {
+  children: ReactNode;
+}
+
+/**
+ * Parses question_config from LLM inputs to extract question number.
+ * The input looks like: "{\"question_number\": 1, \"difficulty\": \"hard\"}"
+ */
+function parseQuestionNumber(inputs: Record<string, unknown> | undefined): number | null {
+  if (!inputs?.question_config) return null;
+  
+  try {
+    const configStr = String(inputs.question_config);
+    const config = JSON.parse(configStr);
+    return typeof config.question_number === 'number' ? config.question_number : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Determines the section (sql, python, spark) from node_name.
+ */
+function getSectionFromNodeName(nodeName: string | null): string | null {
+  if (!nodeName) return null;
+  
+  const lower = nodeName.toLowerCase();
+  if (lower.includes('sql')) return 'sql';
+  if (lower.includes('python')) return 'python';
+  if (lower.includes('spark')) return 'spark';
+  return null;
+}
+
+/**
+ * Maps an event to all relevant node IDs for log accumulation.
+ * Uses callIdToNodeMap to route LLM events with call_id to specific question nodes.
+ */
+function getRelevantNodeIds(
+  event: StreamingEvent, 
+  callIdToNodeMap: Record<string, string>
+): string[] {
+  const nodeIds: string[] = [];
+  const nodeName = event.node_name;
+  const callId = event.metadata?.call_id as string | undefined;
+  
+  // Check if this event has a call_id that maps to a specific question node
+  if (callId && callIdToNodeMap[callId]) {
+    nodeIds.push(callIdToNodeMap[callId]);
+  }
+  
+  // Direct mapping from event node_name to graph node ID
+  if (nodeName) {
+    const mappedId = mapEventToReactFlowNodeId(nodeName);
+    if (mappedId) {
+      nodeIds.push(mappedId);
+    }
+  }
+  
+  // Special handling for workflow-level events
+  if (event.event_type === 'workflow_start') {
+    nodeIds.push('start');
+  } else if (event.event_type === 'workflow_end') {
+    nodeIds.push('end');
+    nodeIds.push('consolidate');
+  } else if (event.event_type === 'workflow_error') {
+    nodeIds.push('end');
+  }
+  
+  // Section complete events go to consolidate
+  if (event.event_type === 'section_complete') {
+    nodeIds.push('consolidate');
+  }
+  
+  // Notebook generated events - map to appropriate export node
+  if (event.event_type === 'notebook_generated') {
+    const filename = String(event.metadata?.filename || '');
+    if (filename.includes('SQL') || filename.includes('sql')) {
+      nodeIds.push('export_sql');
+    } else if (filename.includes('Python') || filename.includes('python')) {
+      nodeIds.push('export_py');
+    } else if (filename.includes('Spark') || filename.includes('spark')) {
+      nodeIds.push('export_spark');
+    }
+    // Dataset notebook goes to end
+    if (filename.includes('Dataset') || filename.includes('00_')) {
+      nodeIds.push('end');
+    }
+  }
+  
+  // Question generated events - map to specific question node (e.g., sql_q1)
+  if (event.event_type === 'question_generated') {
+    const section = String(event.metadata?.section || '').toLowerCase();
+    const questionNum = event.metadata?.question_num as number;
+    
+    if (section && questionNum) {
+      const sectionKey = section === 'python' ? 'py' : section;
+      nodeIds.push(`${sectionKey}_q${questionNum}`);
+    }
+  }
+  
+  return [...new Set(nodeIds)]; // Remove duplicates
+}
+
+export function GenerationProvider({ children }: GenerationProviderProps) {
+  // Initialize state from sessionStorage (for page refresh resilience)
+  const [state, setState] = useState<GenerationState>(() => loadPersistedState());
+  const abortControllerRef = useRef<AbortController | null>(null);
+  
+  // Track call_id to question node mapping (e.g., "abc-123" -> "sql_q1")
+  // This allows us to route LLM events to specific question nodes
+  const callIdToNodeMapRef = useRef<Record<string, string>>({});
+
+  // Persist state to sessionStorage whenever it changes
+  useEffect(() => {
+    persistState(state);
+  }, [state]);
+
+  /**
+   * Process a streaming event with a single atomic state update.
+   * This prevents graph flickering caused by multiple rapid setState calls.
+   */
+  const processEvent = useCallback((event: StreamingEvent) => {
+    setState(prev => {
+      // Start with copies of all state that might change
+      const newEvents = [...prev.events, event];
+      const newNodeStatuses = { ...prev.nodeStatuses };
+      const newNodeLogs = { ...prev.nodeLogs };
+      let newNotebooks = [...prev.notebooks];
+      let newError = prev.error;
+      let newExecutionId = prev.executionId;
+      
+      // Accumulate logs per node
+      const relevantNodeIds = getRelevantNodeIds(event, callIdToNodeMapRef.current);
+      relevantNodeIds.forEach(nodeId => {
+        newNodeLogs[nodeId] = [...(newNodeLogs[nodeId] || []), event];
+      });
+      
+      // Register call_id mapping for LLM events with question_config
+      if (event.event_type === 'llm_start' && event.metadata?.call_id && event.metadata?.inputs) {
+        const callId = event.metadata.call_id as string;
+        const inputs = event.metadata.inputs as Record<string, unknown>;
+        const questionNum = parseQuestionNumber(inputs);
+        const section = getSectionFromNodeName(event.node_name);
+        
+        if (callId && section && questionNum) {
+          const sectionKey = section === 'python' ? 'py' : section;
+          const nodeId = `${sectionKey}_q${questionNum}`;
+          callIdToNodeMapRef.current[callId] = nodeId;
+          newNodeStatuses[nodeId] = 'running';
+        }
+      }
+
+      // Update node statuses based on event type
+      switch (event.event_type) {
+        case 'workflow_start':
+          newNodeStatuses['start'] = 'success';
+          newExecutionId = (event.metadata?.execution_id as string) || null;
+          break;
+
+        case 'node_start': {
+          const mappedNodeId = mapEventToReactFlowNodeId(event.node_name);
+          if (mappedNodeId) {
+            newNodeStatuses[mappedNodeId] = 'running';
+          }
+          
+          // When dataset validation starts, update check_dataset node
+          if (event.node_name === 'validate_dataset') {
+            newNodeStatuses['check_dataset'] = 'running';
+          }
+          
+          // When a branch starts, mark generation and validation nodes as running
+          if (event.node_name === 'run_sql_branch') {
+            newNodeStatuses['gen_sql'] = 'running';
+            newNodeStatuses['fork'] = 'success';
+          } else if (event.node_name === 'run_python_branch') {
+            newNodeStatuses['gen_py'] = 'running';
+            newNodeStatuses['fork'] = 'success';
+          } else if (event.node_name === 'run_spark_branch') {
+            newNodeStatuses['gen_spark'] = 'running';
+            newNodeStatuses['fork'] = 'success';
+          }
+          break;
+        }
+
+        case 'node_end': {
+          const mappedNodeId = mapEventToReactFlowNodeId(event.node_name);
+          if (mappedNodeId) {
+            newNodeStatuses[mappedNodeId] = 'success';
+          }
+          
+          // When dataset generation ends successfully, mark check as passed
+          if (event.node_name === 'validate_dataset') {
+            newNodeStatuses['check_dataset'] = 'success';
+            newNodeStatuses['fork'] = 'running';
+          }
+          
+          // When a branch ends, mark all its nodes as success
+          if (event.node_name === 'run_sql_branch') {
+            newNodeStatuses['gen_sql'] = 'success';
+            newNodeStatuses['val_sql'] = 'success';
+            newNodeStatuses['check_sql'] = 'success';
+            newNodeStatuses['export_sql'] = 'success';
+          } else if (event.node_name === 'run_python_branch') {
+            newNodeStatuses['gen_py'] = 'success';
+            newNodeStatuses['val_py'] = 'success';
+            newNodeStatuses['check_py'] = 'success';
+            newNodeStatuses['export_py'] = 'success';
+          } else if (event.node_name === 'run_spark_branch') {
+            newNodeStatuses['gen_spark'] = 'success';
+            newNodeStatuses['val_spark'] = 'success';
+            newNodeStatuses['check_spark'] = 'success';
+            newNodeStatuses['export_spark'] = 'success';
+          }
+          
+          // Consolidate node
+          if (event.node_name === 'consolidate') {
+            newNodeStatuses['consolidate'] = 'success';
+          }
+          break;
+        }
+
+        case 'node_error': {
+          const mappedNodeId = mapEventToReactFlowNodeId(event.node_name);
+          if (mappedNodeId) {
+            newNodeStatuses[mappedNodeId] = 'error';
+          }
+          break;
+        }
+
+        // LLM start - also update general generation node status
+        case 'llm_start': {
+          if (event.node_name) {
+            if (event.node_name.startsWith('generate_')) {
+              const type = event.node_name.replace('generate_', '');
+              const genNodeId = type === 'dataset' ? 'gen_dataset' : `gen_${type === 'python' ? 'py' : type}`;
+              newNodeStatuses[genNodeId] = 'running';
+            }
+            if (event.node_name.startsWith('validate_')) {
+              const type = event.node_name.replace('validate_', '');
+              const valNodeId = `val_${type === 'python' ? 'py' : type}`;
+              newNodeStatuses[valNodeId] = 'running';
+            }
+          }
+          break;
+        }
+
+        // LLM thinking/response - update question node status based on call_id
+        case 'llm_thinking':
+        case 'llm_response': {
+          const callId = event.metadata?.call_id as string | undefined;
+          if (callId && callIdToNodeMapRef.current[callId]) {
+            const nodeId = callIdToNodeMapRef.current[callId];
+            newNodeStatuses[nodeId] = 'running';
+          }
+          
+          // Also update general node status
+          if (event.node_name?.startsWith('generate_')) {
+            const type = event.node_name.replace('generate_', '');
+            const genNodeId = type === 'dataset' ? 'gen_dataset' : `gen_${type === 'python' ? 'py' : type}`;
+            newNodeStatuses[genNodeId] = 'running';
+          }
+          break;
+        }
+
+        // Tool events - validation jobs running on Databricks
+        case 'tool_call':
+        case 'tool_running': {
+          if (event.node_name) {
+            // Map dataset_validation to val_dataset
+            if (event.node_name === 'dataset_validation') {
+              newNodeStatuses['val_dataset'] = 'running';
+            }
+            // Map sql_validation, python_validation, spark_validation
+            if (event.node_name.includes('_validation')) {
+              const type = event.node_name.replace('_validation', '');
+              const valNodeId = `val_${type === 'python' ? 'py' : type}`;
+              newNodeStatuses[valNodeId] = 'running';
+            }
+          }
+          break;
+        }
+
+        case 'tool_result': {
+          if (event.node_name) {
+            const success = event.metadata?.success === true;
+            
+            // Map dataset_validation result
+            if (event.node_name === 'dataset_validation') {
+              newNodeStatuses['val_dataset'] = success ? 'success' : 'error';
+              newNodeStatuses['check_dataset'] = success ? 'success' : 'error';
+            }
+            
+            // Map branch validation results
+            if (event.node_name.includes('_validation')) {
+              const type = event.node_name.replace('_validation', '');
+              const valNodeId = `val_${type === 'python' ? 'py' : type}`;
+              const checkNodeId = `check_${type === 'python' ? 'py' : type}`;
+              newNodeStatuses[valNodeId] = success ? 'success' : 'error';
+              newNodeStatuses[checkNodeId] = success ? 'success' : 'retrying';
+            }
+          }
+          break;
+        }
+
+        case 'tool_error': {
+          if (event.node_name === 'dataset_validation') {
+            newNodeStatuses['val_dataset'] = 'error';
+            newNodeStatuses['check_dataset'] = 'error';
+          }
+          break;
+        }
+
+        // Question generated - mark specific question node as success
+        case 'question_generated': {
+          const qSection = String(event.metadata?.section || '').toLowerCase();
+          const qNum = event.metadata?.question_num as number;
+          
+          if (qSection && qNum) {
+            const sectionKey = qSection === 'python' ? 'py' : qSection;
+            const questionNodeId = `${sectionKey}_q${qNum}`;
+            newNodeStatuses[questionNodeId] = 'success';
+            // Also update the general generation node
+            newNodeStatuses[`gen_${sectionKey}`] = 'running';
+          }
+          break;
+        }
+
+        case 'validation_result': {
+          if (event.metadata?.passed === false) {
+            // Validation failed - show retrying state
+            const nodeName = event.node_name;
+            if (nodeName?.includes('sql')) {
+              newNodeStatuses['check_sql'] = 'retrying';
+              newNodeStatuses['fix_sql'] = 'running';
+            } else if (nodeName?.includes('python')) {
+              newNodeStatuses['check_py'] = 'retrying';
+              newNodeStatuses['fix_py'] = 'running';
+            } else if (nodeName?.includes('spark')) {
+              newNodeStatuses['check_spark'] = 'retrying';
+              newNodeStatuses['fix_spark'] = 'running';
+            } else if (nodeName?.includes('dataset')) {
+              newNodeStatuses['check_dataset'] = 'retrying';
+              newNodeStatuses['fix_dataset'] = 'running';
+            }
+          }
+          break;
+        }
+
+        case 'fix_applied': {
+          // Fix completed, back to validation
+          const fixNode = event.node_name;
+          if (fixNode?.includes('sql')) {
+            newNodeStatuses['fix_sql'] = 'success';
+            newNodeStatuses['val_sql'] = 'running';
+          } else if (fixNode?.includes('python')) {
+            newNodeStatuses['fix_py'] = 'success';
+            newNodeStatuses['val_py'] = 'running';
+          } else if (fixNode?.includes('spark')) {
+            newNodeStatuses['fix_spark'] = 'success';
+            newNodeStatuses['val_spark'] = 'running';
+          } else if (fixNode?.includes('dataset')) {
+            newNodeStatuses['fix_dataset'] = 'success';
+            newNodeStatuses['val_dataset'] = 'running';
+          }
+          break;
+        }
+
+        case 'notebook_generated': {
+          // Track generated notebooks with full info, avoiding duplicates
+          const filename = String(event.metadata?.filename || '');
+          const path = String(event.metadata?.workspace_path || '');
+          const is_solution = Boolean(event.metadata?.is_solution);
+          const workspace_url = String(event.metadata?.workspace_url || '');
+          
+          // Only add if not already present (deduplicate by filename)
+          const alreadyExists = newNotebooks.some(nb => nb.filename === filename);
+          if (!alreadyExists && filename) {
+            newNotebooks = [...newNotebooks, { filename, path, is_solution, workspace_url }];
+          }
+          
+          // Update export nodes
+          if (filename.includes('SQL') || filename.includes('sql')) {
+            newNodeStatuses['export_sql'] = 'running';
+          } else if (filename.includes('Python') || filename.includes('python')) {
+            newNodeStatuses['export_py'] = 'running';
+          } else if (filename.includes('Spark') || filename.includes('spark')) {
+            newNodeStatuses['export_spark'] = 'running';
+          }
+          break;
+        }
+
+        case 'section_complete': {
+          // Mark branch as fully complete, consolidate running
+          const sectionName = String(event.node_name || event.metadata?.section || '').toLowerCase();
+          if (sectionName === 'sql') {
+            newNodeStatuses['export_sql'] = 'success';
+            newNodeStatuses['consolidate'] = 'running';
+          } else if (sectionName === 'python') {
+            newNodeStatuses['export_py'] = 'success';
+            newNodeStatuses['consolidate'] = 'running';
+          } else if (sectionName === 'spark') {
+            newNodeStatuses['export_spark'] = 'success';
+            newNodeStatuses['consolidate'] = 'running';
+          }
+          break;
+        }
+
+        case 'workflow_end':
+          newNodeStatuses['consolidate'] = 'success';
+          newNodeStatuses['end'] = event.metadata?.success ? 'success' : 'error';
+          break;
+
+        case 'workflow_error':
+          newError = event.content || 'Unknown error';
+          newNodeStatuses['end'] = 'error';
+          break;
+
+        case 'workflow_cancelled':
+          newError = 'Execution cancelled by user';
+          break;
+      }
+
+      // Return the new state (single atomic update)
+      return {
+        ...prev,
+        events: newEvents,
+        nodeStatuses: newNodeStatuses,
+        nodeLogs: newNodeLogs,
+        notebooks: newNotebooks,
+        error: newError,
+        executionId: newExecutionId,
+      };
+    });
+  }, []);
+
+  const startGeneration = useCallback(async (config: AgentConfig) => {
+    // Check if already running
+    if (state.isGenerating) {
+      throw new Error('A generation process is already running. Please wait or cancel it first.');
+    }
+
+    // Clear call_id to node mapping for new generation
+    callIdToNodeMapRef.current = {};
+
+    // Reset state
+    setState({
+      isGenerating: true,
+      config,
+      events: [],
+      nodeStatuses: {},
+      nodeLogs: {},
+      error: null,
+      executionId: null,
+      notebooks: [],
+    });
+
+    // Create abort controller
+    abortControllerRef.current = new AbortController();
+
+    try {
+      // Use real agent streaming endpoint (mock=false is default)
+      const response = await fetch('/api/agent/generate/stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ config }),
+        signal: abortControllerRef.current.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+
+        // Parse SSE events from buffer
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          if (line.startsWith('data:')) {
+            try {
+              const data = JSON.parse(line.slice(5).trim());
+              processEvent(data as StreamingEvent);
+            } catch (e) {
+              console.warn('Failed to parse SSE event:', line, e);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        console.log('Generation cancelled by user');
+      } else {
+        setState(prev => ({
+          ...prev,
+          error: err instanceof Error ? err.message : 'Unknown error',
+        }));
+        throw err;
+      }
+    } finally {
+      setState(prev => ({ ...prev, isGenerating: false }));
+      abortControllerRef.current = null;
+    }
+  }, [state.isGenerating, processEvent]);
+
+  const stopGeneration = useCallback(async () => {
+    // First, call the backend cancel endpoint to terminate the process
+    try {
+      const response = await fetch('/api/agent/cancel', {
+        method: 'POST',
+      });
+      const result = await response.json();
+      console.log('Cancel result:', result);
+    } catch (e) {
+      console.warn('Failed to cancel execution on backend:', e);
+    }
+    
+    // Then abort the frontend connection
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    
+    // Update state to reflect cancellation
+    setState(prev => ({
+      ...prev,
+      isGenerating: false,
+      error: 'Execution cancelled by user',
+    }));
+    
+    // Clear sessionStorage to prevent showing stale "running" state on refresh
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch (e) {
+      console.warn('Failed to clear sessionStorage on cancel:', e);
+    }
+  }, []);
+
+  const clearGeneration = useCallback(() => {
+    setState(DEFAULT_STATE);
+    // Also clear from sessionStorage
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch (e) {
+      console.warn('Failed to clear sessionStorage:', e);
+    }
+  }, []);
+
+  // Get logs for a specific node
+  const getNodeLogs = useCallback((nodeId: string): StreamingEvent[] => {
+    return state.nodeLogs[nodeId] || [];
+  }, [state.nodeLogs]);
+
+  const value: GenerationContextValue = {
+    ...state,
+    startGeneration,
+    stopGeneration,
+    clearGeneration,
+    getNodeLogs,
+  };
+
+  return (
+    <GenerationContext.Provider value={value}>
+      {children}
+    </GenerationContext.Provider>
+  );
+}

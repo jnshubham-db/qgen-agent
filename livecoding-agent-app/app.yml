@@ -1,0 +1,1 @@
+command: ["uvicorn", "livecoding_agent.backend.app:app", "--workers", "2"]

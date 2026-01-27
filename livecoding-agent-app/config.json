@@ -1,0 +1,7 @@
+{
+  "workspace_base_path": "/Workspace/app/QgenAgent",
+  "volume_base_path": "/Volumes/livecoding_agent/livecoding_agent/qgen_data",
+  "agent": {
+    "debug_mode": false
+  }
+}

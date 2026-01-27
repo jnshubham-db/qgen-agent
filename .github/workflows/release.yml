@@ -1,0 +1,133 @@
+# GitHub Actions workflow for building and releasing LiveCoding Agent packages
+#
+# This workflow:
+# 1. Triggers on release creation or manual dispatch
+# 2. Builds both whl packages (livecoding-agent and livecoding-agent-app)
+# 3. Attaches them to the GitHub release as downloadable assets
+#
+# Users can then download the whl files and deploy using:
+#   pip install livecoding_agent-*.whl livecoding_agent_app-*.whl
+#   livecoding configure
+
+name: Build and Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g., v0.1.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Packages
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Needed for version detection
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      
+      - name: Set up Node.js (for frontend build)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      
+      # Build livecoding-agent (core library)
+      - name: Build livecoding-agent
+        working-directory: livecoding-agent
+        run: |
+          uv sync
+          uv build --wheel
+          echo "Built livecoding-agent wheel:"
+          ls -la dist/
+      
+      # Build livecoding-agent-app (with frontend)
+      - name: Install frontend dependencies
+        working-directory: livecoding-agent-app
+        run: bun install
+      
+      - name: Build frontend
+        working-directory: livecoding-agent-app
+        run: bun run build
+      
+      - name: Build livecoding-agent-app
+        working-directory: livecoding-agent-app
+        run: |
+          uv sync
+          uv build --wheel
+          echo "Built livecoding-agent-app wheel:"
+          ls -la dist/
+      
+      # Collect all artifacts
+      - name: Collect wheel files
+        run: |
+          mkdir -p release-artifacts
+          cp livecoding-agent/dist/*.whl release-artifacts/
+          cp livecoding-agent-app/dist/*.whl release-artifacts/
+          echo "All wheel files:"
+          ls -la release-artifacts/
+      
+      # Upload as workflow artifact (for debugging/manual download)
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-packages
+          path: release-artifacts/*.whl
+          retention-days: 30
+      
+      # Attach to GitHub release (if triggered by release)
+      - name: Upload to Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-artifacts/*.whl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Optional: Run tests before release
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      
+      - name: Install dependencies and run tests
+        working-directory: livecoding-agent
+        run: |
+          uv sync --group dev
+          uv run pytest tests/ -v --ignore=tests/integration/ -m "not integration"

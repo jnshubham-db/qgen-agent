@@ -1,0 +1,55 @@
+[project]
+name = "livecoding-agent-app"
+dynamic = ["version"]
+description = "Q-gen Agent: Full-stack React + FastAPI app for LiveCoding Agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # === THE KEY DEPENDENCY ===
+    # This declares the agent as a dependency, resolved from workspace during dev
+    "livecoding-agent",
+    
+    # App-specific dependencies
+    "fastapi>=0.119.0",
+    "pydantic-settings>=2.11.0",
+    "uvicorn>=0.37.0",
+    "databricks-sdk>=0.74.0",
+    "python-dotenv>=1.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.406",
+]
+
+[build-system]
+requires = ["hatchling", "uv-dynamic-versioning>=0.7.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "uv-dynamic-versioning"
+
+[tool.uv-dynamic-versioning]
+vcs = "git"
+format-jinja = "{{version}}"
+
+[tool.hatch.build.hooks.version]
+path = "src/livecoding_agent_app/_version.py"
+template = '''
+version = "{version}"
+'''
+
+[tool.hatch.build]
+artifacts = ["src/livecoding_agent_app/__dist__"]
+exclude = ["src/livecoding_agent_app/ui"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/livecoding_agent_app"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/livecoding_agent_app/**/*.py"]
+
+# Tell UV to resolve livecoding-agent from workspace during development
+# This allows the app to import from livecoding-agent locally without needing a wheel
+[tool.uv.sources]
+livecoding-agent = { workspace = true }

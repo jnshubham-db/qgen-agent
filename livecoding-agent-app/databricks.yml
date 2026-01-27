@@ -1,0 +1,23 @@
+bundle:
+  name: livecoding-agent
+
+sync:
+  include:
+    - .build
+
+artifacts:
+  default:
+    build: |
+      bun run build && uv build --wheel --out-dir .build && cp app.yml .build/
+
+resources:
+  apps:
+    livecoding-agent-app:
+      name: "livecoding-agent"
+      description: "livecoding-agent - Full-stack Databricks Application"
+      source_code_path: ./.build
+
+targets:
+  dev:
+    mode: development
+    default: true
