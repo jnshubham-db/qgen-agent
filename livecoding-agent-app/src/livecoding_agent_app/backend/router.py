@@ -10,7 +10,7 @@ This module provides REST API endpoints for:
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from sse_starlette.sse import EventSourceResponse
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.iam import User as UserOut
@@ -111,19 +111,18 @@ async def generate_notebooks(
         # Choose generator based on mock flag
         generator = generate_mock_streaming_no_db(config) if mock else generate_with_streaming_no_db(config)
 
-        async for event_str in generator:
-            # Parse SSE format: "event: type\ndata: {...}\n\n"
-            for line in event_str.strip().split("\n"):
-                if line.startswith("data:"):
-                    data = json.loads(line[5:].strip())
-                    events.append(data)
+        async for event_dict in generator:
+            # event_dict is now {"event": "...", "data": "..."} format from sse-starlette
+            if isinstance(event_dict, dict) and "data" in event_dict:
+                data = json.loads(event_dict["data"])
+                events.append(data)
 
-                    if data.get("event_type") == "notebook_generated":
-                        notebooks.append({
-                            "filename": data.get("metadata", {}).get("filename", ""),
-                            "path": data.get("metadata", {}).get("filename", ""),
-                            "is_solution": data.get("metadata", {}).get("is_solution", False),
-                        })
+                if data.get("event_type") == "notebook_generated":
+                    notebooks.append({
+                        "filename": data.get("metadata", {}).get("filename", ""),
+                        "path": data.get("metadata", {}).get("filename", ""),
+                        "is_solution": data.get("metadata", {}).get("is_solution", False),
+                    })
 
         execution_id = events[0].get("metadata", {}).get("execution_id", "") if events else ""
         success = any(e.get("event_type") == "workflow_end" and e.get("metadata", {}).get("success") for e in events)
@@ -146,7 +145,7 @@ async def generate_notebooks(
 async def generate_notebooks_stream(
     request: GenerateRequest,
     mock: bool = Query(default=False, description="Use mock streaming for UI development/testing"),
-) -> StreamingResponse:
+) -> EventSourceResponse:
     """Generate interview notebooks with SSE streaming.
 
     Returns a stream of Server-Sent Events (SSE) with agent progress.
@@ -167,14 +166,24 @@ async def generate_notebooks_stream(
         # Run actual agent with live streaming
         generator = generate_with_streaming_no_db(config)
 
-    return StreamingResponse(
+    # Use EventSourceResponse with ping enabled to keep connection alive
+    # ping parameter sends a comment every N seconds to prevent proxy timeouts
+    # 
+    # CRITICAL HEADERS for Databricks Apps:
+    # - X-Accel-Buffering: no - prevents proxy buffering which breaks SSE
+    # - Cache-Control: no-cache - prevents caching
+    # - Connection: keep-alive - keeps connection open
+    sse_headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",  # CRITICAL: prevents Databricks proxy buffering
+    }
+    
+    return EventSourceResponse(
         generator,
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers=sse_headers,
+        ping=5,  # Send ping every 5 seconds to prevent connection timeout
+        ping_message_factory=lambda: {"comment": "ping"},
     )
 
 

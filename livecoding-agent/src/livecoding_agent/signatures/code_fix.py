@@ -74,3 +74,57 @@ class SparkCodeFix(dspy.Signature):
     suggestions: str = dspy.InputField(desc="Optional suggestions for fixing the code", default="")
 
     fixed_code: str = dspy.OutputField(desc="The corrected PySpark code that addresses all errors. Entire databricks notebook source code.")
+
+
+class DatasetCodeFix(dspy.Signature):
+    """Fix PySpark dataset generation code based on validation errors.
+
+    You are an expert PySpark developer specializing in data generation.
+    The dataset generation code failed when executed on Databricks.
+    Your task is to fix the code to address the specific errors while:
+    
+    1. Fixing all syntax errors (indentation, missing colons, parentheses, etc.)
+    2. Fixing all logical errors in data generation
+    3. Fix all import issues by importing the necessary libraries
+    4. Ensuring the code generates data that matches the expected schema
+    5. Ensuring all tables are written correctly to the output path
+
+    IMPORTANT CONSTRAINTS:
+    - DO NOT create SparkSession - 'spark' is already available
+    - DO NOT use Faker or Python loops for row generation
+    - DO NOT collect data to driver
+    - DO NOT read from external sources
+    - Use pyspark.sql.types for schema definitions
+    - Use spark.range() as the row source
+    - Use Spark SQL functions only: rand(), uuid(), expr(), when(), array(), element_at()
+    - Each table MUST be written as CSV with mode("overwrite") and option("header", "true")
+
+    Strict:
+    Output MUST be valid, executable PySpark code.
+    Do not add markdown, explanations, or docstrings.
+    Do not optimize or change the code logic - just fix the errors.
+    """
+
+    original_code: str = dspy.InputField(
+        desc="The original PySpark dataset generation code that failed validation."
+    )
+    error_message: str = dspy.InputField(
+        desc="The validation error message with stack trace describing what went wrong during execution."
+    )
+    dataset_description: str = dspy.InputField(
+        desc="The dataset description/requirements that the code should fulfill."
+    )
+    dataset_schema: str = dspy.InputField(
+        desc="The expected dataset schema with table names, columns, and types."
+    )
+    output_path: str = dspy.InputField(
+        desc="The base output path where CSV files should be written."
+    )
+    suggestions: str = dspy.InputField(
+        desc="Optional suggestions for fixing the code",
+        default=""
+    )
+
+    fixed_code: str = dspy.OutputField(
+        desc="The corrected PySpark code that addresses all errors. Must be executable Python code only, no markdown."
+    )

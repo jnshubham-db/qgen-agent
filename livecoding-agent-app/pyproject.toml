@@ -1,6 +1,6 @@
 [project]
 name = "livecoding-agent-app"
-dynamic = ["version"]
+version = "0.1.0"
 description = "Q-gen Agent: Full-stack React + FastAPI app for LiveCoding Agent"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = [
     "uvicorn>=0.37.0",
     "databricks-sdk>=0.74.0",
     "python-dotenv>=1.0.0",
+    "sse-starlette>=2.0.0",  # Proper SSE support with ping/keep-alive
 ]
 
 [dependency-groups]
@@ -23,21 +24,8 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling", "uv-dynamic-versioning>=0.7.0"]
+requires = ["hatchling"]
 build-backend = "hatchling.build"
-
-[tool.hatch.version]
-source = "uv-dynamic-versioning"
-
-[tool.uv-dynamic-versioning]
-vcs = "git"
-format-jinja = "{{version}}"
-
-[tool.hatch.build.hooks.version]
-path = "src/livecoding_agent_app/_version.py"
-template = '''
-version = "{version}"
-'''
 
 [tool.hatch.build]
 artifacts = ["src/livecoding_agent_app/__dist__"]

@@ -886,7 +886,7 @@ def configure(
     
     deploy_app = click.confirm(
         "\n  Deploy as a Databricks App?",
-        default=False,
+        default=True,
     )
     
     if deploy_app:
@@ -903,26 +903,47 @@ def configure(
         else:
             console.print("  [yellow]⚠️  No whl files found in current directory or ./dist/[/yellow]")
             console.print("  [dim]Please provide the path to the folder containing whl files.[/dim]")
+            console.print("  [dim]Or press Enter to skip app deployment.[/dim]")
             
-            whl_dir = click.prompt(
-                "  Path to whl files directory",
-                type=click.Path(exists=True, path_type=Path),
-                default="./dist",
+            whl_dir_str = click.prompt(
+                "  Path to whl files directory (or Enter to skip)",
+                default="",
+                show_default=False,
             )
             
-            # Search in the provided directory
-            whl_paths = list(Path(whl_dir).glob("*.whl"))
-            
-            if not whl_paths:
-                console.print(f"  [red]❌ No whl files found in {whl_dir}[/red]")
-                console.print("  [dim]Skipping app deployment. You can deploy later with 'livecoding app deploy'[/dim]")
+            if not whl_dir_str:
+                console.print("  [yellow]Skipping app deployment.[/yellow]")
+                console.print("  [dim]You can deploy later with 'livecoding app deploy'[/dim]")
                 deploy_app = False
+            else:
+                whl_dir = Path(whl_dir_str)
+                if not whl_dir.exists():
+                    console.print(f"  [red]❌ Directory does not exist: {whl_dir}[/red]")
+                    console.print("  [dim]Skipping app deployment. You can deploy later with 'livecoding app deploy'[/dim]")
+                    deploy_app = False
+                else:
+                    # Search in the provided directory
+                    whl_paths = list(whl_dir.glob("*.whl"))
+                    
+                    if not whl_paths:
+                        console.print(f"  [red]❌ No whl files found in {whl_dir}[/red]")
+                        console.print("  [dim]Skipping app deployment. You can deploy later with 'livecoding app deploy'[/dim]")
+                        deploy_app = False
         
         if deploy_app and whl_paths:
+            from .deploy import DEFAULT_SERVING_ENDPOINT
+            
             # Get app name
             app_name = click.prompt(
                 "\n  App name",
                 default="livecoding-agent",
+                show_default=True,
+            )
+            
+            # Get LLM endpoint for the app to connect to
+            serving_endpoint = click.prompt(
+                "  LLM serving endpoint",
+                default=DEFAULT_SERVING_ENDPOINT,
                 show_default=True,
             )
             
@@ -932,19 +953,22 @@ def configure(
                 default=True,
             )
             
-            # Get the LLM endpoint from settings for resource access
-            serving_endpoint = settings.databricks_llm_endpoint
-            
             # Show what will be deployed
+            app_folder_path = f"{workspace_base_path}/app"
             console.print("\n  [bold]App deployment configuration:[/bold]")
             app_deploy_table = Table(show_header=False, border_style="dim")
             app_deploy_table.add_column("Setting", style="cyan")
             app_deploy_table.add_column("Value", style="green")
             app_deploy_table.add_row("App Name", app_name)
-            app_deploy_table.add_row("Volume Path", f"{volume_base_path}/whls")
+            app_deploy_table.add_row("App Folder", app_folder_path)
             app_deploy_table.add_row("Whl Files", str(len(whl_paths)))
-            app_deploy_table.add_row("LLM Endpoint", serving_endpoint or "None")
+            app_deploy_table.add_row("LLM Endpoint", serving_endpoint)
             app_deploy_table.add_row("Start After Deploy", "Yes" if start_app_after else "No")
+            app_deploy_table.add_row("", "")
+            app_deploy_table.add_row("[dim]Permissions will be assigned to app service principal:[/dim]", "")
+            app_deploy_table.add_row("  • Workspace folder", f"CAN_MANAGE on {workspace_base_path}")
+            app_deploy_table.add_row("  • Catalog", f"ALL PRIVILEGES on {catalog}")
+            app_deploy_table.add_row("  • Jobs", f"CAN_MANAGE on {len(job_ids)} validation jobs")
             console.print(app_deploy_table)
             
             proceed_deploy = click.confirm(
@@ -961,13 +985,18 @@ def configure(
                     ) as progress:
                         task = progress.add_task("[cyan]Deploying Databricks App...", total=None)
                         
+                        # Get job IDs as list
+                        job_id_list = list(job_ids.values())
+                        
                         app_result = deploy_databricks_app(
                             workspace_client=workspace,
                             app_name=app_name,
-                            volume_path=volume_base_path,
+                            workspace_path=workspace_base_path,
                             whl_paths=whl_paths,
                             serving_endpoint=serving_endpoint,
                             start_after_deploy=start_app_after,
+                            catalog_name=catalog,
+                            job_ids=job_id_list,
                         )
                         
                         progress.update(task, completed=True)
@@ -975,6 +1004,8 @@ def configure(
                     if app_result.status == "success":
                         console.print(f"\n  [bold green]✅ App deployed successfully![/bold green]")
                         console.print(f"     App name: [cyan]{app_result.app_name}[/cyan]")
+                        if app_result.service_principal_id:
+                            console.print(f"     Service Principal: [dim]{app_result.service_principal_id}[/dim]")
                         if app_result.app_url:
                             console.print(f"     App URL:  [green]{app_result.app_url}[/green]")
                         if app_result.deployment_id:
@@ -1015,6 +1046,10 @@ def configure(
     if app_result and app_result.status == "success":
         summary_lines.append("")
         summary_lines.append(f"Databricks App: [cyan]{app_result.app_name}[/cyan]")
+        if app_result.app_path:
+            summary_lines.append(f"  • Path: {app_result.app_path}")
+        if app_result.service_principal_id:
+            summary_lines.append(f"  • Service Principal: {app_result.service_principal_id}")
         if app_result.app_url:
             summary_lines.append(f"  • URL: [green]{app_result.app_url}[/green]")
     
@@ -1046,8 +1081,12 @@ def app():
     Commands for deploying, starting, stopping, and managing the
     LiveCoding Agent as a Databricks App.
     
+    The app is deployed to {workspace_path}/app/ folder, alongside:
+    - {workspace_path}/code/       <- Generated notebooks
+    - {workspace_path}/validation/ <- Validation notebooks
+    
     Examples:
-        livecoding app deploy --volume-path /Volumes/catalog/schema/volume
+        livecoding app deploy --workspace-path /Workspace/app/QgenAgent
         livecoding app status --app-name livecoding-agent
         livecoding app stop --app-name livecoding-agent
     """
@@ -1062,10 +1101,10 @@ def app():
     help="Name for the Databricks App",
 )
 @click.option(
-    "--volume-path",
+    "--workspace-path",
     type=str,
     required=True,
-    help="Volume path to store deployment files (e.g., /Volumes/catalog/schema/volume)",
+    help="Workspace base path (e.g., /Workspace/app/QgenAgent). App files go to {path}/app/",
 )
 @click.option(
     "--whl-dir",
@@ -1081,13 +1120,13 @@ def app():
 def app_deploy(
     ctx,
     app_name: str,
-    volume_path: str,
+    workspace_path: str,
     whl_dir: Optional[Path],
     no_start: bool,
 ):
     """Deploy the LiveCoding Agent as a Databricks App.
     
-    Finds local whl files, uploads them to a Databricks Volume,
+    Finds local whl files, uploads them to {workspace_path}/app/,
     and creates/deploys the app.
     
     Prerequisites:
@@ -1097,10 +1136,10 @@ def app_deploy(
     
     Examples:
         # Deploy with whls in current directory or ./dist
-        livecoding app deploy --volume-path /Volumes/my_catalog/my_schema/my_volume
+        livecoding app deploy --workspace-path /Workspace/app/QgenAgent
         
         # Deploy from specific directory
-        livecoding app deploy --volume-path /Volumes/... --whl-dir ./downloads
+        livecoding app deploy --workspace-path /Workspace/app/QgenAgent --whl-dir ./downloads
     """
     from .deploy import deploy_databricks_app, find_local_whl_files
     from .config import settings
@@ -1135,6 +1174,8 @@ def app_deploy(
     for p in whl_paths:
         console.print(f"    • [green]{p.name}[/green]")
     
+    console.print(f"\n  Deploying to: [cyan]{workspace_path}/app/[/cyan]")
+    
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -1145,7 +1186,7 @@ def app_deploy(
         result = deploy_databricks_app(
             workspace_client=workspace,
             app_name=app_name,
-            volume_path=volume_path,
+            workspace_path=workspace_path,
             whl_paths=whl_paths,
             serving_endpoint=settings.databricks_llm_endpoint,
             start_after_deploy=not no_start,
@@ -1156,6 +1197,8 @@ def app_deploy(
     if result.status == "success":
         console.print(f"\n[bold green]✅ Deployment successful![/bold green]")
         console.print(f"   App: [cyan]{result.app_name}[/cyan]")
+        if result.app_path:
+            console.print(f"   Path: [dim]{result.app_path}[/dim]")
         if result.app_url:
             console.print(f"   URL: [green]{result.app_url}[/green]")
     else:

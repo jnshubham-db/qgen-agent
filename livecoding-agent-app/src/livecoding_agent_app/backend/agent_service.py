@@ -170,7 +170,9 @@ EVENT_TYPES = {
     "question_generated": "question_generated",
     "validation_start": "validation_start",
     "validation_result": "validation_result",
+    "fix_start": "fix_start",
     "fix_applied": "fix_applied",
+    "fix_failed": "fix_failed",
     "notebook_generated": "notebook_generated",
     "section_complete": "section_complete",
     "progress": "progress",
@@ -359,6 +361,32 @@ def compute_node_data_from_events(events: list[dict]) -> tuple[dict[str, str], d
                         node_statuses[check_node] = "retrying"
                         node_statuses[fix_node] = "running"
         
+        elif event_type == "fix_start":
+            # Fix starting - show fix node as running
+            if node_id:
+                node_statuses[node_id] = "running"
+                # Mark corresponding check node as retrying
+                if "fix_" in node_id:
+                    check_node = node_id.replace("fix_", "check_")
+                    node_statuses[check_node] = "retrying"
+                node_logs.setdefault(node_id, []).append(event)
+        
+        elif event_type == "fix_applied":
+            # Fix completed successfully
+            if node_id:
+                node_statuses[node_id] = "success"
+                # Corresponding val node goes to running for re-validation
+                if "fix_" in node_id:
+                    val_node = node_id.replace("fix_", "val_")
+                    node_statuses[val_node] = "running"
+                node_logs.setdefault(node_id, []).append(event)
+        
+        elif event_type == "fix_failed":
+            # Fix failed
+            if node_id:
+                node_statuses[node_id] = "error"
+                node_logs.setdefault(node_id, []).append(event)
+        
         elif event_type == "question_generated":
             # Track individual question generation
             section = str(metadata.get("section", "")).lower()
@@ -438,16 +466,36 @@ def run_agent_process(
     since each process has its own Python interpreter.
     """
     try:
+        from livecoding_agent.config import configure_dspy, get_configured_llm_endpoint
         from livecoding_agent.graph.workflow import run_agent
         from livecoding_agent.models import AgentConfig
         from livecoding_agent.streaming import reset_emitter
 
+        # IMPORTANT: Set up emitter FIRST so all events are captured
         emitter = reset_emitter()
 
         def emit_to_queue(event):
-            mp_queue.put(event.to_dict())
+            # Convert to dict and truncate large fields to avoid protocol issues
+            event_dict = event.to_dict()
+            
+            # Truncate content if too large (>50KB can cause issues with proxies)
+            MAX_CONTENT_SIZE = 50000
+            if event_dict.get("content") and len(str(event_dict["content"])) > MAX_CONTENT_SIZE:
+                event_dict["content"] = str(event_dict["content"])[:MAX_CONTENT_SIZE] + "... [truncated]"
+            
+            # Truncate large metadata fields
+            if event_dict.get("metadata"):
+                for key, value in list(event_dict["metadata"].items()):
+                    if isinstance(value, str) and len(value) > MAX_CONTENT_SIZE:
+                        event_dict["metadata"][key] = value[:MAX_CONTENT_SIZE] + "... [truncated]"
+            
+            mp_queue.put(event_dict)
 
         emitter.add_callback(emit_to_queue)
+        
+        # Configure DSPy (after emitter is ready)
+        configure_dspy()
+        llm_endpoint = get_configured_llm_endpoint()
 
         agent_config = AgentConfig(**config) if config else AgentConfig()
 
@@ -459,6 +507,9 @@ def run_agent_process(
             "spark_questions": len(config.get("spark_questions", {}).get("difficulties", [])),
         }
         emitter.emit_workflow_start(config_summary)
+        
+        # Emit LLM endpoint as first status event (now that emitter is connected)
+        emitter.emit_status(f"LLM: {llm_endpoint}", level="info")
 
         result = run_agent(
             agent_config,
@@ -487,33 +538,42 @@ def run_agent_process(
         )
 
     except ImportError as e:
+        import traceback
+        error_tb = traceback.format_exc()
+        print(f"[Agent Process] ImportError: {e}\n{error_tb}")
         mp_queue.put({
             "event_type": "workflow_error",
             "event_id": str(uuid.uuid4()),
             "timestamp": datetime.utcnow().isoformat(),
             "node_name": None,
             "content": f"livecoding-agent not installed: {e}",
-            "metadata": {"error": str(e), "execution_id": execution_id},
+            "metadata": {"error": str(e), "traceback": error_tb, "execution_id": execution_id},
         })
     except Exception as e:
+        import traceback
+        error_tb = traceback.format_exc()
+        print(f"[Agent Process] Exception: {e}\n{error_tb}")
         mp_queue.put({
             "event_type": "workflow_error",
             "event_id": str(uuid.uuid4()),
             "timestamp": datetime.utcnow().isoformat(),
             "node_name": None,
             "content": f"Workflow error: {e}",
-            "metadata": {"error": str(e), "execution_id": execution_id},
+            "metadata": {"error": str(e), "traceback": error_tb, "execution_id": execution_id},
         })
     finally:
         # Signal end of stream
+        print(f"[Agent Process] Finishing execution {execution_id}")
         mp_queue.put(None)
 
 
 async def generate_with_streaming_no_db(
     config: AgentConfigIn,
-) -> AsyncGenerator[str, None]:
+) -> AsyncGenerator[dict, None]:
     """Generate notebooks with SSE streaming (JSON-based history).
 
+    Yields dicts in sse-starlette format: {"event": "...", "data": "..."}
+    
     Uses multiprocessing to run the agent in a separate process, avoiding
     dspy's thread-local settings issues.
 
@@ -568,6 +628,14 @@ async def generate_with_streaming_no_db(
     error_message = None
     process_alive = True
     was_cancelled = False
+    received_workflow_end = False
+    
+    # Keep-alive heartbeat settings to prevent connection timeouts
+    # Databricks Apps / Azure load balancers may close idle connections
+    # Using 5 seconds to be more aggressive against QUIC protocol timeouts
+    HEARTBEAT_INTERVAL_SECONDS = 5
+    last_heartbeat = datetime.utcnow()
+    heartbeat_count = 0
 
     try:
         while process_alive or not mp_queue.empty():
@@ -576,16 +644,28 @@ async def generate_with_streaming_no_db(
                 was_cancelled = True
                 error_message = "Execution cancelled by user"
                 # Send cancellation event to client
-                cancel_sse = json.dumps({
+                cancel_event = {
                     "event_type": "workflow_cancelled",
                     "event_id": str(uuid.uuid4()),
                     "timestamp": datetime.utcnow().isoformat(),
                     "node_name": None,
                     "content": "Execution cancelled by user",
                     "metadata": {"execution_id": execution_id},
-                })
-                yield f"event: workflow_cancelled\ndata: {cancel_sse}\n\n"
+                }
+                yield {"event": "workflow_cancelled", "data": json.dumps(cancel_event)}
                 break
+            
+            # Send heartbeat to keep connection alive
+            # sse-starlette handles ping automatically, but we also send explicit heartbeats
+            now = datetime.utcnow()
+            if (now - last_heartbeat).total_seconds() >= HEARTBEAT_INTERVAL_SECONDS:
+                heartbeat_count += 1
+                # Yield a heartbeat event that sse-starlette will format properly
+                yield {
+                    "event": "heartbeat",
+                    "data": json.dumps({"count": heartbeat_count, "timestamp": now.isoformat()}),
+                }
+                last_heartbeat = now
             
             event = await event_queue.get_async(timeout=0.05)
 
@@ -593,6 +673,40 @@ async def generate_with_streaming_no_db(
                 # Check if process is still running
                 process_alive = agent_process.is_alive()
                 if not process_alive:
+                    # Process ended - drain any remaining events from queue
+                    while True:
+                        try:
+                            remaining = mp_queue.get_nowait()
+                            if remaining is None:
+                                break
+                            all_events.append(remaining)
+                            if remaining.get("event_type") == "workflow_end":
+                                success = remaining.get("metadata", {}).get("success", False)
+                                received_workflow_end = True
+                            elif remaining.get("event_type") == "workflow_error":
+                                error_message = remaining.get("content", "Unknown error")
+                                received_workflow_end = True
+                            yield {"event": remaining.get('event_type', 'status'), "data": json.dumps(remaining)}
+                        except Empty:
+                            break
+                    
+                    # Check exit code if we didn't receive a proper end event
+                    exit_code = agent_process.exitcode
+                    if exit_code != 0 and not received_workflow_end:
+                        # Process crashed without sending workflow_end
+                        error_message = f"Agent process exited unexpectedly (exit code: {exit_code})"
+                        print(f"[Agent Service] {error_message}")
+                        # Send error event to client
+                        error_event = {
+                            "event_type": "workflow_error",
+                            "event_id": str(uuid.uuid4()),
+                            "timestamp": datetime.utcnow().isoformat(),
+                            "node_name": None,
+                            "content": error_message,
+                            "metadata": {"execution_id": execution_id, "exit_code": exit_code},
+                        }
+                        all_events.append(error_event)
+                        yield {"event": "workflow_error", "data": json.dumps(error_event)}
                     break
                 continue
 
@@ -609,11 +723,12 @@ async def generate_with_streaming_no_db(
 
             if event.get("event_type") == "workflow_end":
                 success = event.get("metadata", {}).get("success", False)
+                received_workflow_end = True
             elif event.get("event_type") == "workflow_error":
                 error_message = event.get("content", "Unknown error")
+                received_workflow_end = True  # Consider workflow_error as end signal too
 
-            sse_data = json.dumps(event)
-            yield f"event: {event.get('event_type', 'status')}\ndata: {sse_data}\n\n"
+            yield {"event": event.get('event_type', 'status'), "data": json.dumps(event)}
 
     finally:
         end_time = datetime.utcnow()
@@ -677,8 +792,11 @@ async def generate_with_streaming_no_db(
 
 async def generate_mock_streaming_no_db(
     config: AgentConfigIn,
-) -> AsyncGenerator[str, None]:
-    """Mock streaming for UI development/testing without database."""
+) -> AsyncGenerator[dict, None]:
+    """Mock streaming for UI development/testing without database.
+    
+    Yields dicts in sse-starlette format: {"event": "...", "data": "..."}
+    """
     execution_id = str(uuid.uuid4())
 
     def make_event(event_type: str, node_name: str = None, content: str = None, **metadata):
@@ -692,8 +810,7 @@ async def generate_mock_streaming_no_db(
         }
 
     async def emit(event: dict):
-        sse_data = json.dumps(event)
-        return f"event: {event['event_type']}\ndata: {sse_data}\n\n"
+        return {"event": event['event_type'], "data": json.dumps(event)}
 
     # Start workflow
     yield await emit(make_event(

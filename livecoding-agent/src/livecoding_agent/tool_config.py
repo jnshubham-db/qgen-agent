@@ -88,11 +88,12 @@ def _get_default_tools(validation_path: str = DEFAULT_VALIDATION_PATH) -> list[T
     Returns:
         List of default ToolConfig objects
     """
+    # Use display names for proper capitalization (SQL, not Sql)
     tool_types = [
-        ("dataset", "Validate and generate the dataset notebook - creates CSV files at the configured path"),
-        ("sql", "Validate SQL question and answer notebooks - runs both notebooks to verify SQL queries execute correctly"),
-        ("python", "Validate Python question and answer notebooks - runs both notebooks to verify Python code executes correctly"),
-        ("spark", "Validate Spark optimization question and answer notebooks - runs both notebooks to verify PySpark code executes correctly"),
+        ("dataset", "Dataset", "Validate and generate the dataset notebook - creates CSV files at the configured path"),
+        ("sql", "SQL", "Validate SQL question and answer notebooks - runs both notebooks to verify SQL queries execute correctly"),
+        ("python", "Python", "Validate Python question and answer notebooks - runs both notebooks to verify Python code executes correctly"),
+        ("spark", "Spark", "Validate Spark optimization question and answer notebooks - runs both notebooks to verify PySpark code executes correctly"),
     ]
     
     return [
@@ -101,10 +102,10 @@ def _get_default_tools(validation_path: str = DEFAULT_VALIDATION_PATH) -> list[T
             tool_description=description,
             notebook_path=f"{validation_path}/",
             notebook_name=f"{tool_type}_validation.py",
-            job_name=f"[LCA]{tool_type.title()}_Validation_Job",
+            job_name=f"[LCA]{display_name}_Validation_Job",
             job_task_key=f"{tool_type}_validation_task",
         )
-        for tool_type, description in tool_types
+        for tool_type, display_name, description in tool_types
     ]
 
 

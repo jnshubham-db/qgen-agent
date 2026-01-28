@@ -31,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .config import configure_dspy, get_workspace_client
+from .config import configure_dspy, get_configured_llm_endpoint, get_workspace_client
 from .graph.workflow import run_agent
 from .models import AgentConfig, AgentOutput
 from .streaming import AgentEvent, EventEmitter, EventType, reset_emitter
@@ -137,12 +137,13 @@ def run_agent_with_events(
         event_queue: Queue to push events to
     """
     try:
-        # Configure DSPy
-        configure_dspy()
-        
-        # Create emitter and connect to queue
+        # IMPORTANT: Set up emitter FIRST so all events are captured
         emitter = reset_emitter()
         emitter.add_callback(event_queue.put)
+        
+        # Configure DSPy (after emitter is ready)
+        configure_dspy()
+        llm_endpoint = get_configured_llm_endpoint()
         
         # Create agent config
         agent_config = AgentConfig(**config) if config else AgentConfig()
@@ -155,6 +156,9 @@ def run_agent_with_events(
             "spark_questions": len(config.get("spark_questions", {}).get("difficulties", [])),
         }
         emitter.emit_workflow_start(config_summary)
+        
+        # Emit LLM endpoint as first status event (now that emitter is connected)
+        emitter.emit_status(f"LLM: {llm_endpoint}", level="info")
         
         # Run the agent
         result: AgentOutput = run_agent(

@@ -192,6 +192,39 @@ function getRelevantNodeIds(
     }
   }
   
+  // Fix events - map to appropriate fix node based on section in metadata or node_name
+  if (event.event_type === 'fix_start' || event.event_type === 'fix_applied' || event.event_type === 'fix_failed') {
+    const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+    if (section.includes('dataset')) {
+      nodeIds.push('fix_dataset');
+      nodeIds.push('val_dataset'); // Also add to validation node for context
+    } else if (section.includes('sql')) {
+      nodeIds.push('fix_sql');
+    } else if (section.includes('python')) {
+      nodeIds.push('fix_py');
+    } else if (section.includes('spark')) {
+      nodeIds.push('fix_spark');
+    }
+  }
+  
+  // Validation events for dataset - also route to check_dataset
+  if (event.event_type === 'validation_start' || event.event_type === 'validation_result') {
+    const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+    if (section.includes('dataset')) {
+      nodeIds.push('val_dataset');
+      nodeIds.push('check_dataset');
+    }
+  }
+  
+  // Status events - try to route to relevant node based on content
+  if (event.event_type === 'status') {
+    const content = String(event.content || '').toLowerCase();
+    if (content.includes('dataset') && (content.includes('fix') || content.includes('retry'))) {
+      nodeIds.push('fix_dataset');
+      nodeIds.push('val_dataset');
+    }
+  }
+  
   return [...new Set(nodeIds)]; // Remove duplicates
 }
 
@@ -420,41 +453,99 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
         }
 
         case 'validation_result': {
-          if (event.metadata?.passed === false) {
-            // Validation failed - show retrying state
-            const nodeName = event.node_name;
-            if (nodeName?.includes('sql')) {
-              newNodeStatuses['check_sql'] = 'retrying';
-              newNodeStatuses['fix_sql'] = 'running';
-            } else if (nodeName?.includes('python')) {
-              newNodeStatuses['check_py'] = 'retrying';
-              newNodeStatuses['fix_py'] = 'running';
-            } else if (nodeName?.includes('spark')) {
-              newNodeStatuses['check_spark'] = 'retrying';
-              newNodeStatuses['fix_spark'] = 'running';
-            } else if (nodeName?.includes('dataset')) {
-              newNodeStatuses['check_dataset'] = 'retrying';
-              newNodeStatuses['fix_dataset'] = 'running';
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          const passed = event.metadata?.passed === true;
+          const isFinal = event.metadata?.is_final === true;
+          
+          if (!passed) {
+            // Validation failed - show retrying state if not final
+            if (section.includes('sql')) {
+              newNodeStatuses['check_sql'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_sql'] = 'running';
+            } else if (section.includes('python')) {
+              newNodeStatuses['check_py'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_py'] = 'running';
+            } else if (section.includes('spark')) {
+              newNodeStatuses['check_spark'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_spark'] = 'running';
+            } else if (section.includes('dataset')) {
+              newNodeStatuses['check_dataset'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_dataset'] = 'running';
             }
+          } else {
+            // Validation passed
+            if (section.includes('sql')) {
+              newNodeStatuses['check_sql'] = 'success';
+              newNodeStatuses['val_sql'] = 'success';
+            } else if (section.includes('python')) {
+              newNodeStatuses['check_py'] = 'success';
+              newNodeStatuses['val_py'] = 'success';
+            } else if (section.includes('spark')) {
+              newNodeStatuses['check_spark'] = 'success';
+              newNodeStatuses['val_spark'] = 'success';
+            } else if (section.includes('dataset')) {
+              newNodeStatuses['check_dataset'] = 'success';
+              newNodeStatuses['val_dataset'] = 'success';
+              // When dataset passes, fork starts running
+              newNodeStatuses['fork'] = 'running';
+            }
+          }
+          break;
+        }
+        
+        case 'fix_start': {
+          // Fix attempt starting - show fix node as running
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          const retryAttempt = event.metadata?.retry_attempt as number | undefined;
+          const maxRetries = event.metadata?.max_retries as number | undefined;
+          
+          if (section.includes('sql')) {
+            newNodeStatuses['fix_sql'] = 'running';
+            newNodeStatuses['check_sql'] = 'retrying';
+          } else if (section.includes('python')) {
+            newNodeStatuses['fix_py'] = 'running';
+            newNodeStatuses['check_py'] = 'retrying';
+          } else if (section.includes('spark')) {
+            newNodeStatuses['fix_spark'] = 'running';
+            newNodeStatuses['check_spark'] = 'retrying';
+          } else if (section.includes('dataset')) {
+            newNodeStatuses['fix_dataset'] = 'running';
+            newNodeStatuses['check_dataset'] = 'retrying';
           }
           break;
         }
 
         case 'fix_applied': {
-          // Fix completed, back to validation
-          const fixNode = event.node_name;
-          if (fixNode?.includes('sql')) {
+          // Fix completed successfully, back to validation
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          if (section.includes('sql')) {
             newNodeStatuses['fix_sql'] = 'success';
             newNodeStatuses['val_sql'] = 'running';
-          } else if (fixNode?.includes('python')) {
+          } else if (section.includes('python')) {
             newNodeStatuses['fix_py'] = 'success';
             newNodeStatuses['val_py'] = 'running';
-          } else if (fixNode?.includes('spark')) {
+          } else if (section.includes('spark')) {
             newNodeStatuses['fix_spark'] = 'success';
             newNodeStatuses['val_spark'] = 'running';
-          } else if (fixNode?.includes('dataset')) {
+          } else if (section.includes('dataset')) {
             newNodeStatuses['fix_dataset'] = 'success';
             newNodeStatuses['val_dataset'] = 'running';
+          }
+          break;
+        }
+        
+        case 'fix_failed': {
+          // Fix attempt failed - show fix node with error status
+          // Note: Workflow may still retry with another fix attempt
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          if (section.includes('sql')) {
+            newNodeStatuses['fix_sql'] = 'error';
+          } else if (section.includes('python')) {
+            newNodeStatuses['fix_py'] = 'error';
+          } else if (section.includes('spark')) {
+            newNodeStatuses['fix_spark'] = 'error';
+          } else if (section.includes('dataset')) {
+            newNodeStatuses['fix_dataset'] = 'error';
           }
           break;
         }
@@ -553,13 +644,16 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
 
     try {
       // Use real agent streaming endpoint (mock=false is default)
+      // credentials: 'include' helps with HTTP/1.1 fallback on some proxies
       const response = await fetch('/api/agent/generate/stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
         },
         body: JSON.stringify({ config }),
         signal: abortControllerRef.current.signal,
+        credentials: 'include',
       });
 
       if (!response.ok) {
