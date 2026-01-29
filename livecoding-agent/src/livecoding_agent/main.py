@@ -9,10 +9,12 @@ from pathlib import Path
 from typing import Optional
 
 import click
-from rich.console import Console
+from rich.console import Console, Group
+from rich.live import Live
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
+from rich.text import Text
 
 # Suppress noisy logs from mlflow/alembic (loaded by dspy as a dependency)
 logging.getLogger("mlflow").setLevel(logging.WARNING)
@@ -594,6 +596,164 @@ def info(ctx):
     console.print(settings_table)
 
 
+# =============================================================================
+# Deployment Progress Tracker for Live Table Display
+# =============================================================================
+
+class DeploymentStatus:
+    """Status constants for deployment resources."""
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    SUCCESS = "success"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+    EXISTS = "exists"
+
+
+class DeploymentResource:
+    """Represents a resource being deployed with its status."""
+    
+    STATUS_STYLES = {
+        DeploymentStatus.PENDING: ("○", "dim"),
+        DeploymentStatus.IN_PROGRESS: ("◐", "yellow"),
+        DeploymentStatus.SUCCESS: ("✓", "green"),
+        DeploymentStatus.FAILED: ("✗", "red"),
+        DeploymentStatus.SKIPPED: ("⊘", "dim"),
+        DeploymentStatus.EXISTS: ("✓", "cyan"),
+    }
+    
+    def __init__(self, resource_id: str, resource_type: str, name: str, details: str = ""):
+        self.resource_id = resource_id
+        self.resource_type = resource_type
+        self.name = name
+        self.details = details
+        self.status = DeploymentStatus.PENDING
+        self.message = ""
+    
+    def get_status_display(self) -> Text:
+        """Get styled status text for display."""
+        icon, color = self.STATUS_STYLES.get(self.status, ("?", "white"))
+        status_text = Text()
+        status_text.append(f"{icon} ", style=color)
+        
+        status_name = self.status.replace("_", " ").title()
+        if self.message:
+            status_text.append(f"{status_name}: {self.message}", style=color)
+        else:
+            status_text.append(status_name, style=color)
+        
+        return status_text
+
+
+class DeploymentProgressTracker:
+    """Manages a live-updating deployment progress display.
+    
+    Shows a table with all resources and their deployment status,
+    with a status header showing the current action.
+    """
+    
+    def __init__(self, console: Console):
+        self.console = console
+        self.resources: dict[str, DeploymentResource] = {}
+        self.resource_order: list[str] = []
+        self.current_action = "Initializing..."
+        self.live: Optional[Live] = None
+    
+    def add_resource(
+        self,
+        resource_id: str,
+        resource_type: str,
+        name: str,
+        details: str = "",
+    ) -> None:
+        """Add a resource to track."""
+        resource = DeploymentResource(resource_id, resource_type, name, details)
+        self.resources[resource_id] = resource
+        self.resource_order.append(resource_id)
+    
+    def _refresh_display(self) -> None:
+        """Refresh the live display with current state."""
+        if self.live:
+            self.live.update(self._build_display())
+    
+    def update_status(
+        self,
+        resource_id: str,
+        status: str,
+        message: str = "",
+    ) -> None:
+        """Update the status of a resource."""
+        if resource_id in self.resources:
+            self.resources[resource_id].status = status
+            self.resources[resource_id].message = message
+            self._refresh_display()
+    
+    def set_action(self, action: str) -> None:
+        """Set the current action being performed."""
+        self.current_action = action
+        self._refresh_display()
+    
+    def _build_table(self) -> Table:
+        """Build the deployment status table."""
+        table = Table(
+            show_header=True,
+            border_style="dim",
+            title=None,
+            title_justify="left",
+            expand=False,
+        )
+        table.add_column("Type", style="cyan", width=12)
+        table.add_column("Name", style="green", width=30)
+        table.add_column("Path/Details", style="dim", width=50, overflow="fold")
+        table.add_column("Status", width=25)
+        
+        for resource_id in self.resource_order:
+            resource = self.resources[resource_id]
+            table.add_row(
+                resource.resource_type,
+                resource.name,
+                resource.details,
+                resource.get_status_display(),
+            )
+        
+        return table
+    
+    def _build_display(self) -> Group:
+        """Build the complete display with status header and table."""
+        # Status header with spinner-like animation
+        status_line = Text()
+        status_line.append("⟳ ", style="cyan bold")
+        status_line.append(self.current_action, style="cyan")
+        
+        return Group(
+            status_line,
+            Text(""),  # Empty line for spacing
+            self._build_table(),
+        )
+    
+    def __enter__(self) -> "DeploymentProgressTracker":
+        """Start the live display."""
+        self.live = Live(
+            self._build_display(),
+            console=self.console,
+            refresh_per_second=10,
+            transient=True,  # Replace in place for live updates
+        )
+        self.live.__enter__()
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Stop the live display."""
+        if self.live:
+            # Final update to show completed state before exiting
+            self.live.update(self._build_display())
+            self.live.__exit__(exc_type, exc_val, exc_tb)
+            
+            # Print the final state permanently after live display ends
+            self.console.print(self._build_display())
+        return False
+
+
 @cli.command()
 @click.option(
     "--config", "-c",
@@ -798,31 +958,31 @@ def configure(
     else:
         display_tools = _get_default_tools(validation_path)
     
-    # Display what will be deployed
+    # Display what will be deployed (preview table)
     console.print("\n  [bold]Objects to deploy:[/bold]")
     
-    deploy_table = Table(show_header=True, border_style="dim", show_lines=False)
-    deploy_table.add_column("Type", style="cyan")
-    deploy_table.add_column("Name", style="green")
-    deploy_table.add_column("Path/Details", style="dim")
+    preview_table = Table(show_header=True, border_style="dim", show_lines=False)
+    preview_table.add_column("Type", style="cyan")
+    preview_table.add_column("Name", style="green")
+    preview_table.add_column("Path/Details", style="dim")
     
     # Unity Catalog objects
-    deploy_table.add_row("Catalog", catalog, "Unity Catalog")
-    deploy_table.add_row("Schema", schema, f"{catalog}.{schema}")
-    deploy_table.add_row("Volume", volume, f"{catalog}.{schema}.{volume}")
-    deploy_table.add_row("", "datasets/", f"{volume_base_path}/datasets")
-    deploy_table.add_row("", "history/", f"{volume_base_path}/history")
+    preview_table.add_row("Catalog", catalog, "Unity Catalog")
+    preview_table.add_row("Schema", schema, f"{catalog}.{schema}")
+    preview_table.add_row("Volume", volume, f"{catalog}.{schema}.{volume}")
+    preview_table.add_row("", "datasets/", f"{volume_base_path}/datasets")
+    preview_table.add_row("", "history/", f"{volume_base_path}/history")
     
     # Workspace folders
-    deploy_table.add_row("Folder", "code/", f"{workspace_base_path}/code")
-    deploy_table.add_row("Folder", "validation/", validation_path)
+    preview_table.add_row("Folder", "code/", f"{workspace_base_path}/code")
+    preview_table.add_row("Folder", "validation/", validation_path)
     
     # Validation jobs
     for tool in display_tools:
-        deploy_table.add_row("Notebook", tool.notebook_name, validation_path)
-        deploy_table.add_row("Job", tool.job_name, tool.job_task_key)
+        preview_table.add_row("Notebook", tool.notebook_name, validation_path)
+        preview_table.add_row("Job", tool.job_name, tool.job_task_key)
     
-    console.print(deploy_table)
+    console.print(preview_table)
     
     if save_config:
         console.print(f"\n  [dim]Config will be saved to: ./tool_config.json[/dim]")
@@ -836,30 +996,58 @@ def configure(
         console.print("\n[yellow]Setup cancelled by user.[/yellow]")
         sys.exit(0)
     
-    # Deploy workspace objects
-    console.print("\n  [bold]Deploying...[/bold]")
+    # Deploy workspace objects with live-updating table
+    console.print("\n  [bold]Deploying...[/bold]\n")
     
     try:
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            console=console,
-        ) as progress:
-            task = progress.add_task("[cyan]Creating resources...", total=None)
-            
+        # Suppress logging during live display to prevent output conflicts
+        import logging
+        livecoding_logger = logging.getLogger("livecoding")
+        original_level = livecoding_logger.level
+        # Only suppress console output, file logging continues
+        for handler in livecoding_logger.handlers:
+            if hasattr(handler, 'console'):  # RichHandler
+                handler.setLevel(logging.CRITICAL)
+        
+        # Create the progress tracker with all resources
+        tracker = DeploymentProgressTracker(console)
+        
+        # Add Unity Catalog resources
+        tracker.add_resource("catalog", "Catalog", catalog, "Unity Catalog")
+        tracker.add_resource("schema", "Schema", schema, f"{catalog}.{schema}")
+        tracker.add_resource("volume", "Volume", volume, f"{catalog}.{schema}.{volume}")
+        
+        # Add workspace folders
+        tracker.add_resource("folder_code", "Folder", "code/", f"{workspace_base_path}/code")
+        tracker.add_resource("folder_validation", "Folder", "validation/", validation_path)
+        
+        # Add notebooks and jobs for each tool
+        for tool in display_tools:
+            notebook_id = f"notebook_{tool.tool_name}"
+            job_id = f"job_{tool.tool_name}"
+            tracker.add_resource(notebook_id, "Notebook", tool.notebook_name, validation_path)
+            tracker.add_resource(job_id, "Job", tool.job_name, tool.job_task_key)
+        
+        # Run deployment with live progress tracking
+        with tracker:
             job_ids, config = configure_workspace_with_options(
                 catalog=catalog,
                 schema=schema,
                 volume=volume,
                 workspace_base_path=workspace_base_path,
                 save_config=save_config,
+                progress_callback=tracker.update_status,
+                action_callback=tracker.set_action,
             )
-            
-            progress.update(task, completed=True)
+        
+        # Restore logging level
+        for handler in livecoding_logger.handlers:
+            if hasattr(handler, 'console'):
+                handler.setLevel(original_level)
         
         console.print("\n  [bold green]✅ Workspace objects deployed successfully![/bold green]")
         
-        # Show created jobs
+        # Show created jobs summary
         jobs_table = Table(title="Created Jobs", border_style="green")
         jobs_table.add_column("Tool", style="cyan")
         jobs_table.add_column("Job ID", style="green")
@@ -870,6 +1058,14 @@ def configure(
         console.print(jobs_table)
         
     except Exception as e:
+        # Restore logging level on error
+        try:
+            for handler in livecoding_logger.handlers:
+                if hasattr(handler, 'console'):
+                    handler.setLevel(original_level)
+        except Exception:
+            pass
+        
         console.print(f"\n  [bold red]❌ Deployment failed: {e}[/bold red]")
         if ctx.obj.get("debug", False):
             console.print_exception()
@@ -978,16 +1174,34 @@ def configure(
             
             if proceed_deploy:
                 try:
-                    with Progress(
-                        SpinnerColumn(),
-                        TextColumn("[progress.description]{task.description}"),
-                        console=console,
-                    ) as progress:
-                        task = progress.add_task("[cyan]Deploying Databricks App...", total=None)
-                        
-                        # Get job IDs as list
-                        job_id_list = list(job_ids.values())
-                        
+                    console.print("\n  [bold]Deploying Databricks App...[/bold]\n")
+                    
+                    # Suppress logging during live display
+                    import logging
+                    livecoding_logger = logging.getLogger("livecoding")
+                    original_level = livecoding_logger.level
+                    for handler in livecoding_logger.handlers:
+                        if hasattr(handler, 'console'):
+                            handler.setLevel(logging.CRITICAL)
+                    
+                    # Create app deployment tracker
+                    app_tracker = DeploymentProgressTracker(console)
+                    
+                    # Add app deployment resources
+                    app_tracker.add_resource("app_folder", "Folder", "app/", app_folder_path)
+                    app_tracker.add_resource("app_whls", "Whl Files", f"{len(whl_paths)} files", "Upload to workspace")
+                    app_tracker.add_resource("app_config", "Config", "app.yml + requirements.txt", "Deployment files")
+                    app_tracker.add_resource("app_create", "App", app_name, "Databricks App")
+                    app_tracker.add_resource("app_deploy", "Deploy", "Source deployment", app_folder_path)
+                    if start_app_after:
+                        app_tracker.add_resource("app_start", "Start", "App startup", "May take a few minutes")
+                    app_tracker.add_resource("app_permissions", "Permissions", "Service Principal", "Workspace + Catalog + Jobs")
+                    
+                    # Get job IDs as list
+                    job_id_list = list(job_ids.values())
+                    
+                    # Run app deployment with live progress tracking
+                    with app_tracker:
                         app_result = deploy_databricks_app(
                             workspace_client=workspace,
                             app_name=app_name,
@@ -997,9 +1211,14 @@ def configure(
                             start_after_deploy=start_app_after,
                             catalog_name=catalog,
                             job_ids=job_id_list,
+                            progress_callback=app_tracker.update_status,
+                            action_callback=app_tracker.set_action,
                         )
-                        
-                        progress.update(task, completed=True)
+                    
+                    # Restore logging level
+                    for handler in livecoding_logger.handlers:
+                        if hasattr(handler, 'console'):
+                            handler.setLevel(original_level)
                     
                     if app_result.status == "success":
                         console.print(f"\n  [bold green]✅ App deployed successfully![/bold green]")
@@ -1014,6 +1233,14 @@ def configure(
                         console.print(f"\n  [bold red]❌ App deployment failed: {app_result.message}[/bold red]")
                 
                 except Exception as e:
+                    # Restore logging level on error
+                    try:
+                        for handler in livecoding_logger.handlers:
+                            if hasattr(handler, 'console'):
+                                handler.setLevel(original_level)
+                    except Exception:
+                        pass
+                    
                     console.print(f"\n  [bold red]❌ App deployment failed: {e}[/bold red]")
                     if ctx.obj.get("debug", False):
                         console.print_exception()

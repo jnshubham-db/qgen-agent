@@ -618,6 +618,12 @@ async def generate_with_websocket(
     # Override dataset.output_path from app_config (derived from volume_base_path)
     if "dataset" in config_dict:
         config_dict["dataset"]["output_path"] = app_config.dataset_path
+        
+        # Transform UI field names to agent field names
+        # Map description -> dataset_description (UI uses 'description', agent uses 'dataset_description')
+        dataset = config_dict["dataset"]
+        if "description" in dataset and "dataset_description" not in dataset:
+            dataset["dataset_description"] = dataset.pop("description")
     
     execution = create_execution(config_dict)
     execution_id = execution["id"]

@@ -137,7 +137,11 @@ def generate_dataset(state: AgentState) -> dict:
     
     log_debug(f"Generating dataset for domain: {config.dataset.domain}")
     emitter.emit_status(f"Generating dataset for domain: {config.dataset.domain}")
-    schema = generator(config.dataset)
+    schema = generator(
+        config.dataset,
+        complex_dataset=getattr(config.dataset, 'complex_dataset', False),
+        generate_third_table=getattr(config.dataset, 'generate_third_table', False),
+    )
 
     log_info(f"📊 Dataset schema generated with {len(schema.tables)} tables")
     for table in schema.tables:

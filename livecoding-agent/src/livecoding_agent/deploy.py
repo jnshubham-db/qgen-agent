@@ -26,9 +26,14 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from databricks.sdk import WorkspaceClient
+
+# Progress callback type: (resource_id: str, status: str, message: str) -> None
+ProgressCallback = Optional[Callable[[str, str, str], None]]
+# Action callback type: (action: str) -> None
+ActionCallback = Optional[Callable[[str], None]]
 from databricks.sdk.service.apps import (
     App,
     AppDeployment,
@@ -778,6 +783,8 @@ def deploy_databricks_app(
     start_after_deploy: bool = True,
     catalog_name: Optional[str] = None,
     job_ids: Optional[list[int]] = None,
+    progress_callback: ProgressCallback = None,
+    action_callback: ActionCallback = None,
 ) -> DeploymentResult:
     """Deploy the LiveCoding Agent as a Databricks App.
     
@@ -805,19 +812,31 @@ def deploy_databricks_app(
         start_after_deploy: Whether to start the app after deployment
         catalog_name: Optional catalog name for permission assignment
         job_ids: Optional list of job IDs for permission assignment
+        progress_callback: Optional callback for resource status updates
+        action_callback: Optional callback for current action updates
         
     Returns:
         DeploymentResult with deployment status and details
     """
+    def notify(resource_id: str, status: str, message: str = ""):
+        if progress_callback:
+            progress_callback(resource_id, status, message)
+    
+    def set_action(action: str):
+        if action_callback:
+            action_callback(action)
+    
     service_principal_id = None
     
     try:
         # Step 1: Find whl files if not provided
+        set_action("Searching for whl files...")
         if whl_paths is None:
             log_info(f"\n📦 Searching for local whl files...")
             whl_paths = find_local_whl_files()
             
             if not whl_paths:
+                notify("app_whls", "failed", "No whl files found")
                 return DeploymentResult(
                     app_name=app_name,
                     app_url=None,
@@ -833,42 +852,61 @@ def deploy_databricks_app(
             log_info(f"     • {p.name}")
         
         # Step 2: Create app folder in workspace
+        set_action("Setting up app folder...")
+        notify("app_folder", "in_progress")
         log_info(f"\n📁 Setting up app folder...")
         app_folder = setup_app_folder(workspace_client, workspace_path)
+        notify("app_folder", "success", "Created")
         
         # Step 3: Upload whls to workspace
+        set_action("Uploading whl files...")
+        notify("app_whls", "in_progress")
         log_info(f"\n📤 Uploading whls to Workspace...")
         uploaded_paths = upload_whls_to_workspace(
             workspace_client, app_folder, whl_paths
         )
+        notify("app_whls", "success", f"{len(whl_paths)} files")
         
         # Step 4: Create requirements.txt
+        set_action("Creating deployment files...")
+        notify("app_config", "in_progress")
         log_info(f"\n📝 Creating deployment files...")
         create_requirements_txt(workspace_client, app_folder, uploaded_paths)
         
         # Step 5: Create app.yml with LLM endpoint configuration
         create_app_yml(workspace_client, app_folder, llm_endpoint=serving_endpoint)
+        notify("app_config", "success", "Created")
         
         # Step 6: Create or get the app
+        set_action("Setting up Databricks App...")
+        notify("app_create", "in_progress")
         log_info(f"\n📱 Setting up Databricks App...")
         app = get_or_create_app(
             workspace_client,
             app_name,
             serving_endpoint=serving_endpoint,
         )
+        notify("app_create", "success", "Ready")
         
         # Step 7: Deploy the app
+        set_action("Deploying app...")
+        notify("app_deploy", "in_progress")
         log_info(f"\n🚀 Deploying app...")
         deployment = deploy_app(workspace_client, app.name, app_folder)
+        notify("app_deploy", "success", f"ID: {deployment.deployment_id[:12]}...")
         
         # Step 8: Start/restart the app if requested
         # If app is already running, restart it to pick up new deployment
         app_url = None
         if start_after_deploy:
+            set_action("Starting app (this may take a few minutes)...")
+            notify("app_start", "in_progress")
             started_app = restart_app(workspace_client, app.name)
             app_url = started_app.url
+            notify("app_start", "success", "Running")
         else:
             # Even if not starting, try to get the URL if app is already running
+            notify("app_start", "skipped", "Not requested")
             try:
                 current_app = workspace_client.apps.get(name=app.name)
                 app_url = current_app.url
@@ -876,6 +914,8 @@ def deploy_databricks_app(
                 pass
         
         # Step 9: Get service principal and assign permissions
+        set_action("Configuring permissions...")
+        notify("app_permissions", "in_progress")
         log_info(f"\n🔐 Configuring permissions...")
         service_principal_id = get_app_service_principal(workspace_client, app.name)
         
@@ -888,11 +928,15 @@ def deploy_databricks_app(
                     catalog_name=catalog_name or "",
                     job_ids=job_ids or [],
                 )
+                notify("app_permissions", "success", "Assigned")
             else:
                 log_info("   No catalog or jobs specified, skipping permission assignment")
+                notify("app_permissions", "skipped", "No catalog/jobs")
         else:
             log_warning("   Could not get service principal ID, skipping permission assignment")
+            notify("app_permissions", "failed", "No SP found")
         
+        set_action("App deployment complete!")
         return DeploymentResult(
             app_name=app.name,
             app_url=app_url,

@@ -365,6 +365,17 @@ async def update_execution_record(execution_id: str, updates: dict) -> dict:
     return execution
 
 
+@api.delete("/history/{execution_id}", operation_id="deleteExecution")
+async def delete_execution_record(execution_id: str) -> dict:
+    """Delete an execution history record."""
+    from .history_service import delete_execution
+    
+    deleted = delete_execution(execution_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    return {"success": True, "message": f"Execution {execution_id} deleted successfully"}
+
+
 # =============================================================================
 # Settings Endpoints (Read-only from config.json)
 # =============================================================================

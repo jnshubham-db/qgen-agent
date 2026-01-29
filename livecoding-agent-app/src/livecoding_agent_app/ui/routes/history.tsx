@@ -12,6 +12,9 @@ import {
   Loader2,
   RefreshCw,
   FolderOpen,
+  ChevronLeft,
+  ChevronRight,
+  Trash2,
 } from "lucide-react";
 
 import { AppLayout } from "@/components/layout";
@@ -84,35 +87,82 @@ function getNodeLabel(nodeId: string): string {
   return labels[nodeId] || nodeId;
 }
 
+const PAGE_SIZE = 5;
+
 export default function HistoryPage() {
   const [history, setHistory] = useState<ExecutionHistory[]>([]);
   const [selectedItem, setSelectedItem] = useState<ExecutionHistory | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>("start");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
   
-  const fetchHistory = async () => {
+  const totalPages = Math.ceil(totalItems / PAGE_SIZE);
+  
+  const fetchHistory = async (page: number = currentPage) => {
     setIsLoading(true);
     setError(null);
     
+    const offset = (page - 1) * PAGE_SIZE;
+    
     try {
-      const response = await fetch("/api/history?limit=50&offset=0");
+      const response = await fetch(`/api/history?limit=${PAGE_SIZE}&offset=${offset}`);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       const data = await response.json();
       setHistory(data.items || []);
+      setTotalItems(data.total || 0);
     } catch (err) {
       console.error("Failed to fetch history:", err);
       setError(err instanceof Error ? err.message : "Failed to fetch history");
       setHistory([]);
+      setTotalItems(0);
     } finally {
       setIsLoading(false);
     }
   };
   
+  const goToPage = (page: number) => {
+    if (page >= 1 && page <= totalPages) {
+      setCurrentPage(page);
+      fetchHistory(page);
+    }
+  };
+  
+  const goToPreviousPage = () => goToPage(currentPage - 1);
+  const goToNextPage = () => goToPage(currentPage + 1);
+  
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  
+  const deleteExecution = async (executionId: string) => {
+    if (!confirm("Are you sure you want to delete this execution? This action cannot be undone.")) {
+      return;
+    }
+    
+    setDeletingId(executionId);
+    try {
+      const response = await fetch(`/api/history/${executionId}`, {
+        method: "DELETE",
+      });
+      
+      if (!response.ok) {
+        throw new Error(`Failed to delete: ${response.status}`);
+      }
+      
+      // Refresh the current page after deletion
+      fetchHistory(currentPage);
+    } catch (err) {
+      console.error("Failed to delete execution:", err);
+      alert(err instanceof Error ? err.message : "Failed to delete execution");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+  
   useEffect(() => {
-    fetchHistory();
+    fetchHistory(1);
   }, []);
 
   // Get node statuses for the selected item (convert string statuses to NodeStatus type)
@@ -151,7 +201,7 @@ export default function HistoryPage() {
       title="Execution History"
       icon={<HistoryIcon size={20} />}
       actions={
-        <Button variant="outline" size="sm" onClick={fetchHistory} disabled={isLoading}>
+        <Button variant="outline" size="sm" onClick={() => { setCurrentPage(1); fetchHistory(1); }} disabled={isLoading}>
           <RefreshCw size={14} className={isLoading ? "animate-spin mr-2" : "mr-2"} />
           Refresh
         </Button>
@@ -183,6 +233,36 @@ export default function HistoryPage() {
           </div>
         ) : (
           <div className="max-w-5xl mx-auto space-y-4">
+            {/* Pagination header */}
+            <div className="flex items-center justify-between mb-4">
+              <p className="text-sm text-muted-foreground">
+                Showing {((currentPage - 1) * PAGE_SIZE) + 1} - {Math.min(currentPage * PAGE_SIZE, totalItems)} of {totalItems} executions
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={goToPreviousPage}
+                  disabled={currentPage === 1 || isLoading}
+                >
+                  <ChevronLeft size={14} className="mr-1" />
+                  Previous
+                </Button>
+                <span className="text-sm text-muted-foreground px-2">
+                  Page {currentPage} of {totalPages || 1}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={goToNextPage}
+                  disabled={currentPage >= totalPages || isLoading}
+                >
+                  Next
+                  <ChevronRight size={14} className="ml-1" />
+                </Button>
+              </div>
+            </div>
+
             {history.map((item) => (
               <Card key={item.id} className="hover:border-primary/50 transition-colors">
                 <CardContent className="p-5">
@@ -203,10 +283,10 @@ export default function HistoryPage() {
                         )}
                       </div>
                       <h3 className="font-semibold">
-                        {item.config.dataset.domain} - {item.config.dataset.description.slice(0, 50)}...
+                        {item.config?.dataset?.domain || "Unknown"} - {(item.config?.dataset?.description || "No description").slice(0, 50)}...
                       </h3>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 items-center">
                       <Button
                         variant="outline"
                         size="sm"
@@ -217,6 +297,19 @@ export default function HistoryPage() {
                       >
                         <GitBranch size={14} className="mr-1" />
                         View Graph
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => deleteExecution(item.id)}
+                        disabled={deletingId === item.id}
+                        className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                      >
+                        {deletingId === item.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Trash2 size={14} />
+                        )}
                       </Button>
                       <Badge
                         variant={item.status === "COMPLETED" ? "success" : item.status === "FAILED" ? "destructive" : "secondary"}
@@ -237,14 +330,14 @@ export default function HistoryPage() {
                   <div className="grid grid-cols-2 gap-4 text-sm text-muted-foreground mb-4">
                     <div>
                       <span className="text-xs uppercase tracking-wide">Stats</span>
-                      <p>Large Table: {item.config.dataset.large_table_rows.toLocaleString()} rows</p>
+                      <p>Large Table: {(item.config?.dataset?.large_table_rows ?? 0).toLocaleString()} rows</p>
                     </div>
                     <div>
                       <span className="text-xs uppercase tracking-wide">Questions</span>
                       <p>
-                        SQL: {item.config.sql_questions.difficulties.length} |
-                        Python: {item.config.python_questions.difficulties.length} |
-                        Spark: {item.config.spark_questions.difficulties.length}
+                        SQL: {item.config?.sql_questions?.difficulties?.length ?? 0} |
+                        Python: {item.config?.python_questions?.difficulties?.length ?? 0} |
+                        Spark: {item.config?.spark_questions?.difficulties?.length ?? 0}
                       </p>
                     </div>
                   </div>
@@ -325,6 +418,44 @@ export default function HistoryPage() {
                 </CardContent>
               </Card>
             ))}
+
+            {/* Pagination footer */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-center gap-2 mt-6 pt-4 border-t">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={goToPreviousPage}
+                  disabled={currentPage === 1 || isLoading}
+                >
+                  <ChevronLeft size={14} className="mr-1" />
+                  Previous
+                </Button>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                    <Button
+                      key={page}
+                      variant={page === currentPage ? "default" : "outline"}
+                      size="sm"
+                      className="w-8 h-8 p-0"
+                      onClick={() => goToPage(page)}
+                      disabled={isLoading}
+                    >
+                      {page}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={goToNextPage}
+                  disabled={currentPage >= totalPages || isLoading}
+                >
+                  Next
+                  <ChevronRight size={14} className="ml-1" />
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
