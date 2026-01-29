@@ -16,25 +16,19 @@ class SparkQuestion(dspy.Signature):
     - 'spark' session is already available
 
     ---------------------------------
-    Optimization Difficulty Semantics
+    Optimization Inefficiency Semantics
     ---------------------------------
-
-    EASY (Foundational Optimization):
     - Schema on read vs inference
     - Predicate pushdown (filters before joins)
     - Column pruning
     - Avoid unnecessary actions
-    - File format choice (CSV/JSON → Parquet)
+    - File format choice while writing data(CSV/JSON → Parquet)
     - Basic repartition vs coalesce usage
-
-    MEDIUM (Execution Optimization):
     - Broadcast vs shuffle joins
     - Removing Python UDFs
     - Deduplication before joins
     - Avoid repeated scans
     - withColumn overuse elimination
-
-    HARD (Advanced Optimization):
     - Skew handling (salting / broadcast hybrid)
     - Pre-aggregation before joins
     - Shuffle reduction strategies
@@ -172,6 +166,7 @@ class SparkQuestion(dspy.Signature):
         - Contain MULTIPLE performance issues
         - Include joins, transformations, and a write
         - Write data using an inefficient strategy (bad partitioning, format, or file count)
+        - Do not contain comments explaining the issues. NO comments in the code.
         
         Randomly generated inefficient patterns (include several of these):
         - Bad repartition number (very high like 1000) while writing data

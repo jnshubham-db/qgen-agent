@@ -308,7 +308,7 @@ def run_agent(
     initial_state = create_initial_state(config)
     app = compile_workflow()
     
-    # Run the workflow (MLflow tracing removed - use SSE streaming for observability)
+    # Run the workflow (MLflow tracing removed - use WebSocket streaming for observability)
     final_state = app.invoke(initial_state)
     
     return _build_output(final_state, output_dir, output_dir_databricks)
@@ -335,7 +335,7 @@ async def run_agent_async(
     initial_state = create_initial_state(config)
     app = compile_workflow()
     
-    # Run the workflow (MLflow tracing removed - use SSE streaming for observability)
+    # Run the workflow (MLflow tracing removed - use WebSocket streaming for observability)
     final_state = await app.ainvoke(initial_state)
     
     return _build_output(final_state, output_dir, output_dir_databricks)

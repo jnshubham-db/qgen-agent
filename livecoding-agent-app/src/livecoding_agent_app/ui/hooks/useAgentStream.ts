@@ -1,16 +1,47 @@
 /**
- * Hook for consuming SSE events from the agent generation endpoint.
+ * Hook for consuming WebSocket events from the agent generation endpoint.
+ * 
+ * Note: This hook is a lightweight alternative to GenerationContext.
+ * For most use cases, prefer using the GenerationContext provider which
+ * has full reconnection support and state persistence.
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import type { StreamingEvent, NodeStatus, AgentConfig } from '@/components/workflow/types';
 import { mapEventToNodeId } from '@/components/workflow/graph-utils';
+
+/**
+ * Get WebSocket URL from the current page location.
+ * Converts http:// to ws:// and https:// to wss://
+ */
+function getWebSocketUrl(path: string): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}${path}`;
+}
+
+/**
+ * WebSocket message types from server
+ */
+interface WebSocketMessage {
+  type: 'event' | 'heartbeat' | 'error' | 'cancelled' | 'complete' | 'resumed';
+  data?: StreamingEvent;
+  message?: string;
+  execution_id?: string;
+  timestamp?: string;
+  count?: number;
+}
+
+/**
+ * Connection state for the WebSocket
+ */
+type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
 interface UseAgentStreamResult {
   events: StreamingEvent[];
   nodeStatuses: Record<string, NodeStatus>;
   isGenerating: boolean;
   error: string | null;
+  connectionState: ConnectionState;
   startGeneration: (config: AgentConfig) => Promise<void>;
   stopGeneration: () => void;
   clearEvents: () => void;
@@ -21,7 +52,20 @@ export function useAgentStream(): UseAgentStreamResult {
   const [nodeStatuses, setNodeStatuses] = useState<Record<string, NodeStatus>>({});
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
+  const websocketRef = useRef<WebSocket | null>(null);
+  const isUnmountedRef = useRef(false);
+  
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      isUnmountedRef.current = true;
+      if (websocketRef.current) {
+        websocketRef.current.close();
+        websocketRef.current = null;
+      }
+    };
+  }, []);
   
   const updateNodeStatus = useCallback((nodeName: string | null, status: NodeStatus) => {
     const nodeId = mapEventToNodeId(nodeName);
@@ -77,72 +121,99 @@ export function useAgentStream(): UseAgentStreamResult {
     setNodeStatuses({});
     setError(null);
     setIsGenerating(true);
+    setConnectionState('connecting');
     
-    // Create abort controller
-    abortControllerRef.current = new AbortController();
-    
-    try {
-      // Use real agent streaming (mock=false is default)
-      const response = await fetch('/api/agent/generate/stream', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ config }),
-        signal: abortControllerRef.current.signal,
-      });
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('No response body');
-      }
-      
-      const decoder = new TextDecoder();
-      let buffer = '';
-      
-      while (true) {
-        const { done, value } = await reader.read();
-        
-        if (done) break;
-        
-        buffer += decoder.decode(value, { stream: true });
-        
-        // Parse SSE events from buffer
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || ''; // Keep incomplete line in buffer
-        
-        for (const line of lines) {
-          if (line.startsWith('data:')) {
-            try {
-              const data = JSON.parse(line.slice(5).trim());
-              processEvent(data as StreamingEvent);
-            } catch (e) {
-              console.warn('Failed to parse SSE event:', line, e);
-            }
+    return new Promise<void>((resolve, reject) => {
+      try {
+        // Create WebSocket connection
+        const wsUrl = getWebSocketUrl('/api/ws/agent/generate');
+        const ws = new WebSocket(wsUrl);
+        websocketRef.current = ws;
+
+        ws.onopen = () => {
+          if (isUnmountedRef.current) {
+            ws.close();
+            return;
           }
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        // User cancelled
-        console.log('Generation cancelled by user');
-      } else {
+          setConnectionState('connected');
+          // Send start message with config
+          ws.send(JSON.stringify({ type: 'start', config }));
+        };
+
+        ws.onmessage = (event) => {
+          if (isUnmountedRef.current) return;
+          
+          try {
+            const message: WebSocketMessage = JSON.parse(event.data);
+            
+            switch (message.type) {
+              case 'event':
+                if (message.data) {
+                  processEvent(message.data);
+                }
+                break;
+              
+              case 'resumed':
+                // Successfully resumed - continue as normal
+                break;
+              
+              case 'heartbeat':
+                // Heartbeat received - connection is alive
+                break;
+              
+              case 'error':
+                setError(message.message || 'Unknown error');
+                setIsGenerating(false);
+                setConnectionState('disconnected');
+                break;
+              
+              case 'cancelled':
+                setError('Execution cancelled by user');
+                setIsGenerating(false);
+                setConnectionState('disconnected');
+                break;
+              
+              case 'complete':
+                setIsGenerating(false);
+                setConnectionState('disconnected');
+                break;
+            }
+          } catch (e) {
+            console.warn('Failed to parse WebSocket message:', event.data, e);
+          }
+        };
+
+        ws.onerror = (wsError) => {
+          console.error('WebSocket error:', wsError);
+          // Don't update state here - let onclose handle it
+        };
+
+        ws.onclose = (closeEvent) => {
+          websocketRef.current = null;
+          setConnectionState('disconnected');
+          if (!closeEvent.wasClean && isGenerating) {
+            setError('Connection closed unexpectedly');
+          }
+          setIsGenerating(false);
+          resolve();
+        };
+
+      } catch (err) {
         setError(err instanceof Error ? err.message : 'Unknown error');
-        console.error('Stream error:', err);
+        setIsGenerating(false);
+        setConnectionState('disconnected');
+        reject(err);
       }
-    } finally {
-      setIsGenerating(false);
-      abortControllerRef.current = null;
-    }
-  }, [processEvent]);
+    });
+  }, [processEvent, isGenerating]);
   
   const stopGeneration = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
+    if (websocketRef.current && websocketRef.current.readyState === WebSocket.OPEN) {
+      websocketRef.current.send(JSON.stringify({ type: 'cancel' }));
+    }
+    if (websocketRef.current) {
+      websocketRef.current.close();
+      websocketRef.current = null;
     }
   }, []);
   
@@ -157,6 +228,7 @@ export function useAgentStream(): UseAgentStreamResult {
     nodeStatuses,
     isGenerating,
     error,
+    connectionState,
     startGeneration,
     stopGeneration,
     clearEvents,

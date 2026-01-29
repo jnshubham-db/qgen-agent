@@ -60,8 +60,8 @@ PACKAGE_NAMES = [
 
 # App.yml template for Databricks Apps
 # Note: env section is added dynamically by create_app_yml()
-# Using single worker to avoid SSE connection issues with multiprocessing across workers
-# Also setting timeout-keep-alive to a high value for long-running SSE streams
+# Using single worker to avoid WebSocket connection issues with multiprocessing across workers
+# Also setting timeout-keep-alive to a high value for long-running WebSocket connections
 APP_YML_COMMAND = '["uvicorn", "livecoding_agent_app.backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "300"]'
 
 

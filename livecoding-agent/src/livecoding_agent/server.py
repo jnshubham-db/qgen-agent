@@ -1,8 +1,8 @@
-"""FastAPI server for LiveCoding Agent with SSE streaming.
+"""FastAPI server for LiveCoding Agent with WebSocket streaming.
 
 This module provides a REST API server that:
 1. Exposes an endpoint to run the agent
-2. Streams all events (node status, CoT reasoning, progress) via SSE
+2. Streams all events (node status, CoT reasoning, progress) via WebSocket
 3. Keeps Databricks validation tools working
 
 Usage:
@@ -18,17 +18,17 @@ import json
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime
 from queue import Queue, Empty
-from threading import Thread
+from threading import Thread, Event as ThreadEvent
 from typing import AsyncGenerator, Optional
 
 # Suppress noisy logs from mlflow/alembic (loaded by dspy)
 logging.getLogger("mlflow").setLevel(logging.WARNING)
 logging.getLogger("alembic").setLevel(logging.WARNING)
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .config import configure_dspy, get_configured_llm_endpoint, get_workspace_client
@@ -77,14 +77,14 @@ class HealthResponse(BaseModel):
 
 
 # =============================================================================
-# SSE Event Queue
+# Event Queue for WebSocket Streaming
 # =============================================================================
 
 
-class SSEEventQueue:
-    """Thread-safe queue for SSE events.
+class EventQueue:
+    """Thread-safe queue for streaming events.
     
-    This bridges the synchronous agent execution with async SSE streaming.
+    This bridges the synchronous agent execution with async WebSocket streaming.
     """
     
     def __init__(self):
@@ -126,7 +126,8 @@ def run_agent_with_events(
     config: dict,
     output_dir: str,
     output_dir_databricks: str,
-    event_queue: SSEEventQueue,
+    event_queue: EventQueue,
+    cancel_event: Optional[ThreadEvent] = None,
 ) -> None:
     """Run the agent in a background thread, pushing events to the queue.
     
@@ -135,6 +136,7 @@ def run_agent_with_events(
         output_dir: Local output directory for notebooks
         output_dir_databricks: Databricks workspace path to upload notebooks
         event_queue: Queue to push events to
+        cancel_event: Optional threading.Event to check for cancellation
     """
     try:
         # IMPORTANT: Set up emitter FIRST so all events are captured
@@ -159,6 +161,11 @@ def run_agent_with_events(
         
         # Emit LLM endpoint as first status event (now that emitter is connected)
         emitter.emit_status(f"LLM: {llm_endpoint}", level="info")
+        
+        # Check for cancellation before running agent
+        if cancel_event and cancel_event.is_set():
+            emitter.emit_workflow_error("Execution cancelled by user")
+            return
         
         # Run the agent
         result: AgentOutput = run_agent(
@@ -263,7 +270,7 @@ async def health_check() -> HealthResponse:
 async def generate_notebooks(request: GenerateRequest) -> GenerateResponse:
     """Generate interview notebooks (non-streaming).
     
-    Use /generate/stream for SSE streaming of events.
+    Use WebSocket endpoint /ws/generate for real-time streaming of events.
     """
     try:
         configure_dspy()
@@ -304,51 +311,11 @@ async def generate_notebooks(request: GenerateRequest) -> GenerateResponse:
         )
 
 
-async def sse_event_generator(
-    config: dict,
-    output_dir: str,
-    output_dir_databricks: str = "",
-) -> AsyncGenerator[str, None]:
-    """Generate SSE events from agent execution.
+@app.websocket("/ws/generate")
+async def websocket_generate(websocket: WebSocket):
+    """Generate interview notebooks with WebSocket streaming.
     
-    Yields SSE-formatted events as the agent runs.
-    """
-    # Create event queue
-    event_queue = SSEEventQueue()
-    
-    # Start agent in background thread
-    agent_thread = Thread(
-        target=run_agent_with_events,
-        args=(config, output_dir, output_dir_databricks, event_queue),
-        daemon=True,
-    )
-    agent_thread.start()
-    
-    # Stream events as SSE
-    try:
-        while not event_queue.is_closed or not event_queue._queue.empty():
-            event = await event_queue.get_async(timeout=0.05)
-            
-            if event is None:
-                if event_queue.is_closed:
-                    break
-                continue
-            
-            # Format as SSE
-            # SSE format: "event: <type>\ndata: <json>\n\n"
-            sse_data = json.dumps(event.to_dict())
-            yield f"event: {event.event_type.value}\ndata: {sse_data}\n\n"
-    
-    finally:
-        # Ensure thread completes
-        agent_thread.join(timeout=5.0)
-
-
-@app.post("/generate/stream")
-async def generate_notebooks_stream(request: GenerateRequest) -> StreamingResponse:
-    """Generate interview notebooks with SSE streaming.
-    
-    Returns a stream of Server-Sent Events (SSE) with agent progress:
+    Streams real-time events as the agent runs:
     - workflow_start: When generation begins
     - node_start/end: When each workflow node executes
     - llm_thinking: Chain-of-thought reasoning from the LLM
@@ -358,36 +325,141 @@ async def generate_notebooks_stream(request: GenerateRequest) -> StreamingRespon
     - notebook_generated: When notebooks are written
     - workflow_end: When generation completes
     
-    Example usage with JavaScript:
-        const eventSource = new EventSource('/generate/stream', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ config: { dataset: { domain: 'ecommerce' } } })
-        });
-        
-        eventSource.onmessage = (event) => {
-            const data = JSON.parse(event.data);
-            console.log(data.event_type, data.content);
-        };
+    Protocol:
+    1. Client connects to WebSocket
+    2. Client sends: {"type": "start", "config": {...}, "output_dir": "...", "output_dir_databricks": "..."}
+    3. Server streams: {"type": "event", "data": {...streaming event...}}
+    4. Server sends heartbeats: {"type": "heartbeat", "timestamp": "...", "count": N}
+    5. Client can send: {"type": "cancel"} to stop execution
+    6. Server sends: {"type": "complete"} when done
     
-    Note: For POST SSE, you may need to use fetch() with ReadableStream:
-        const response = await fetch('/generate/stream', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(request)
-        });
-        const reader = response.body.getReader();
-        // ... read stream
+    Example usage with JavaScript:
+        const ws = new WebSocket('ws://localhost:8000/ws/generate');
+        
+        ws.onopen = () => {
+            ws.send(JSON.stringify({
+                type: 'start',
+                config: { dataset: { domain: 'ecommerce' } },
+                output_dir: './output'
+            }));
+        };
+        
+        ws.onmessage = (event) => {
+            const message = JSON.parse(event.data);
+            if (message.type === 'event') {
+                console.log(message.data.event_type, message.data.content);
+            }
+        };
     """
-    return StreamingResponse(
-        sse_event_generator(request.config, request.output_dir, request.output_dir_databricks),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",  # Disable nginx buffering
-        },
-    )
+    await websocket.accept()
+    
+    try:
+        # Wait for start message with config
+        message = await websocket.receive_json()
+        
+        if message.get("type") != "start":
+            await websocket.send_json({
+                "type": "error",
+                "message": "Expected 'start' message with config"
+            })
+            await websocket.close(code=1008, reason="Expected start message")
+            return
+        
+        config = message.get("config", {})
+        output_dir = message.get("output_dir", "./output")
+        output_dir_databricks = message.get("output_dir_databricks", "")
+        
+        # Create event queue and cancel event
+        event_queue = EventQueue()
+        cancel_event = ThreadEvent()
+        
+        # Start agent in background thread
+        agent_thread = Thread(
+            target=run_agent_with_events,
+            args=(config, output_dir, output_dir_databricks, event_queue, cancel_event),
+            daemon=True,
+        )
+        agent_thread.start()
+        
+        # Heartbeat settings
+        HEARTBEAT_INTERVAL_SECONDS = 5
+        last_heartbeat = datetime.utcnow()
+        heartbeat_count = 0
+        
+        # Stream events via WebSocket
+        try:
+            while not event_queue.is_closed or not event_queue._queue.empty():
+                # Check for incoming cancel message (non-blocking)
+                try:
+                    incoming = await asyncio.wait_for(
+                        websocket.receive_json(),
+                        timeout=0.01
+                    )
+                    if incoming.get("type") == "cancel":
+                        cancel_event.set()
+                        await websocket.send_json({
+                            "type": "cancelled"
+                        })
+                        break
+                except asyncio.TimeoutError:
+                    pass  # No message received
+                except Exception:
+                    # WebSocket closed
+                    cancel_event.set()
+                    break
+                
+                # Send heartbeat
+                now = datetime.utcnow()
+                if (now - last_heartbeat).total_seconds() >= HEARTBEAT_INTERVAL_SECONDS:
+                    heartbeat_count += 1
+                    try:
+                        await websocket.send_json({
+                            "type": "heartbeat",
+                            "timestamp": now.isoformat(),
+                            "count": heartbeat_count,
+                        })
+                    except Exception:
+                        break
+                    last_heartbeat = now
+                
+                # Get event from queue
+                event = await event_queue.get_async(timeout=0.05)
+                
+                if event is None:
+                    if event_queue.is_closed:
+                        break
+                    continue
+                
+                # Send event via WebSocket
+                try:
+                    await websocket.send_json({
+                        "type": "event",
+                        "data": event.to_dict()
+                    })
+                except Exception:
+                    break
+            
+            # Send completion message
+            try:
+                await websocket.send_json({"type": "complete"})
+            except Exception:
+                pass
+        
+        finally:
+            # Ensure thread completes
+            agent_thread.join(timeout=5.0)
+            
+    except WebSocketDisconnect:
+        # Client disconnected
+        pass
+    except Exception as e:
+        try:
+            await websocket.send_json({
+                "type": "error",
+                "message": str(e)
+            })
+        except Exception:
+            pass
 
 
 @app.get("/config/sample")
