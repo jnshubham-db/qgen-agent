@@ -68,14 +68,8 @@ class SparkGenerator(dspy.Module):
         difficulty: QuestionDifficulty,
     ) -> str:
         """Build question_config JSON for the signature."""
-        # Map Difficulty enum to string
-        difficulty_str = difficulty.level.value.replace("level", "")
-        if difficulty_str == "1":
-            difficulty_str = "easy"
-        elif difficulty_str == "2":
-            difficulty_str = "medium"
-        else:
-            difficulty_str = "hard"
+        # Get difficulty string directly from enum value (already "easy", "medium", or "hard")
+        difficulty_str = difficulty.level.value
         
         config = {
             "difficulty": difficulty_str,

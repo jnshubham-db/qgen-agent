@@ -55,16 +55,7 @@ jobs:
         with:
           bun-version: latest
       
-      # Build livecoding-agent (core library)
-      - name: Build livecoding-agent
-        working-directory: livecoding-agent
-        run: |
-          uv sync
-          uv build --wheel
-          echo "Built livecoding-agent wheel:"
-          ls -la dist/
-      
-      # Build livecoding-agent-app (with frontend)
+      # Build frontend for livecoding-agent-app
       - name: Install frontend dependencies
         working-directory: livecoding-agent-app
         run: bun install
@@ -73,21 +64,21 @@ jobs:
         working-directory: livecoding-agent-app
         run: bun run build
       
-      - name: Build livecoding-agent-app
-        working-directory: livecoding-agent-app
+      # Build both packages to dist/
+      - name: Build packages
         run: |
-          uv sync
-          uv build --wheel
-          echo "Built livecoding-agent-app wheel:"
+          mkdir -p dist
+          uv build --wheel -o dist livecoding-agent
+          uv build --wheel -o dist livecoding-agent-app
+          echo "Built wheel files:"
           ls -la dist/
       
       # Collect all artifacts
       - name: Collect wheel files
         run: |
           mkdir -p release-artifacts
-          cp livecoding-agent/dist/*.whl release-artifacts/
-          cp livecoding-agent-app/dist/*.whl release-artifacts/
-          echo "All wheel files:"
+          cp dist/*.whl release-artifacts/
+          echo "Release artifacts:"
           ls -la release-artifacts/
       
       # Upload as workflow artifact (for debugging/manual download)

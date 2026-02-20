@@ -1302,6 +1302,7 @@ dev = [
 
 [[package]]
 name = "livecoding-agent-app"
+version = "0.1.0"
 source = { editable = "livecoding-agent-app" }
 dependencies = [
     { name = "databricks-sdk" },

@@ -14,6 +14,7 @@ from ..config import settings
 from ..logger import log_debug, log_fix, log_info, log_step, log_summary, log_validation, log_warning
 from ..models import SectionOutput
 from ..modules import (
+    DatasetCodeFixer,
     DatasetGenerator,
     PythonCodeFixer,
     PythonGenerator,
@@ -136,7 +137,11 @@ def generate_dataset(state: AgentState) -> dict:
     
     log_debug(f"Generating dataset for domain: {config.dataset.domain}")
     emitter.emit_status(f"Generating dataset for domain: {config.dataset.domain}")
-    schema = generator(config.dataset)
+    schema = generator(
+        config.dataset,
+        complex_dataset=getattr(config.dataset, 'complex_dataset', False),
+        generate_third_table=getattr(config.dataset, 'generate_third_table', False),
+    )
 
     log_info(f"📊 Dataset schema generated with {len(schema.tables)} tables")
     for table in schema.tables:
@@ -173,20 +178,32 @@ def validate_dataset(state: AgentState) -> dict:
     This node runs the dataset notebook on Databricks to generate the CSV files.
     Only after this succeeds should the parallel branches start.
     
-    Supports retry up to 3 times if validation fails.
+    Supports retry up to max_retries times if validation fails.
     """
+    emitter = get_emitter()
     messages = list(state["messages"])
     config = state["config"]
     dataset_path = config.dataset.output_path
     retry_count = state.get("dataset_retry_count", 0)
+    max_retries = settings.max_retries
     
+    # Set node context for event tracking
+    set_current_node("validate_dataset")
+    
+    emitter.emit_node_start("validate_dataset", "Validating dataset on Databricks")
     log_step("Dataset Validation", status="started")
     if retry_count > 0:
-        log_info(f"[Dataset] Retry attempt {retry_count}/3")
+        log_info(f"[Dataset] Retry attempt {retry_count}/{max_retries}")
+        emitter.emit_status(f"[Dataset] Validation attempt {retry_count + 1}/{max_retries}")
+    
+    validation_passed = False
+    error_message = ""
     
     try:
         tool = _get_instance(DatasetValidationTool)
         notebook_content = state["dataset_notebook"].content
+        
+        emitter.emit_validation_start("Dataset", "Databricks")
         
         result = tool._run(
             notebook_content=notebook_content,
@@ -197,64 +214,163 @@ def validate_dataset(state: AgentState) -> dict:
             log_validation("Dataset", passed=True)
             validation_passed = True
             error_message = ""
+            emitter.emit_validation_result(
+                "Dataset", 0, True,
+                retry_attempt=retry_count,
+                is_final=True,
+            )
         else:
             log_validation("Dataset", passed=False, error=result)
             validation_passed = False
             error_message = result
+            # Emit validation failure (not necessarily final, may retry)
+            is_final = retry_count >= max_retries - 1
+            emitter.emit_validation_result(
+                "Dataset", 0, False, error=result[:500],
+                retry_attempt=retry_count,
+                is_final=is_final,
+            )
             
     except Exception as e:
         log_debug(f"Dataset Databricks validation skipped: {e}")
         # If Databricks validation is not configured, continue anyway
         validation_passed = True
         error_message = ""
+        emitter.emit_status(f"[Dataset] Databricks validation skipped (not configured), proceeding")
+    
+    # Clear node context
+    set_current_node(None)
+    emitter.emit_node_end("validate_dataset", passed=validation_passed, retry_count=retry_count)
     
     return {
         "messages": messages,
         "dataset_validation_passed": validation_passed,
         "dataset_error": error_message if not validation_passed else None,
-        "success": validation_passed,
-        "error": error_message if not validation_passed else None,
+        # Note: Don't set success=False here as it will AND with other values and prevent the workflow
+        # from completing successfully even if dataset is eventually fixed
     }
 
 
 def fix_dataset(state: AgentState) -> dict:
     """Fix dataset generation code based on validation error.
     
-    Called when dataset validation fails. Attempts to regenerate the 
-    creation code using the error message as feedback.
+    Called when dataset validation fails. Uses DatasetCodeFixer to fix
+    the existing creation code rather than regenerating from scratch.
     """
+    emitter = get_emitter()
     messages = list(state["messages"])
     config = state["config"]
     dataset_path = config.dataset.output_path
     retry_count = state.get("dataset_retry_count", 0) + 1
     error_message = state.get("dataset_error", "")
+    schema = state["dataset_schema"]
+    max_retries = settings.max_retries
+    
+    # Emit node start event
+    emitter.emit_node_start("fix_dataset", f"Fixing dataset generation code (attempt {retry_count}/{max_retries})")
     
     log_step("Dataset Fix", status="started")
-    log_info(f"[Dataset] Attempting to fix generation code (attempt {retry_count}/3)")
+    log_info(f"[Dataset] Attempting to fix generation code (attempt {retry_count}/{max_retries})")
     
-    messages.append(HumanMessage(content=f"[Dataset Fix] Retry {retry_count}/3 - Error: {error_message}"))
+    messages.append(HumanMessage(content=f"[Dataset Fix] Retry {retry_count}/{max_retries} - Error: {error_message[:200]}..."))
     
-    # Regenerate dataset with error context
-    generator = _get_instance(DatasetGenerator)
+    # Emit fix start event
+    emitter.emit_fix_start("Dataset", retry_count, max_retries, error_message)
     
-    log_debug(f"Regenerating dataset for domain: {config.dataset.domain}")
-    log_debug(f"Previous error: {error_message[:200]}...")
+    # Set node context for LLM event tracking
+    set_current_node("fix_dataset")
     
-    # Pass error context to generator for improved code
-    schema = generator(config.dataset, validation_error=error_message)
+    # Use DatasetCodeFixer to fix the existing code
+    fixer = _get_instance(DatasetCodeFixer)
     
-    log_info(f"📊 Dataset schema regenerated with {len(schema.tables)} tables")
+    log_debug(f"Fixing dataset code for domain: {config.dataset.domain}")
+    log_debug(f"Error to fix: {error_message[:200]}...")
     
-    # Recreate dataset notebook
-    exporter = NotebookExporter(dataset_path=dataset_path)
-    dataset_notebook = exporter.create_dataset_notebook(schema)
+    # Get the original creation code from the schema
+    original_code = schema.creation_code if schema and schema.creation_code else ""
     
-    return {
-        "dataset_schema": schema,
-        "dataset_notebook": dataset_notebook,
-        "dataset_retry_count": retry_count,
-        "messages": messages,
-    }
+    if not original_code:
+        log_warning("[Dataset] No creation code to fix, cannot proceed")
+        emitter.emit_fix_failed("Dataset", 0, "No creation code available to fix")
+        set_current_node(None)
+        emitter.emit_node_end("fix_dataset", fixes_applied=0, error="No creation code")
+        return {
+            "dataset_schema": schema,
+            "dataset_notebook": state["dataset_notebook"],
+            "dataset_retry_count": retry_count,
+            "messages": messages,
+        }
+    
+    emitter.emit_status(f"Fixing Dataset generation code (attempt {retry_count}/{max_retries})")
+    
+    try:
+        # Fix the code using the DatasetCodeFixer
+        fixed_code, fix_explanation = fixer(
+            code=original_code,
+            error_message=error_message,
+            dataset_description=config.dataset.dataset_description or f"Dataset for {config.dataset.domain} domain",
+            schema=schema,
+            output_path=dataset_path,
+            suggestions="",
+        )
+        
+        log_fix("Dataset", 0, True, fix_explanation)
+        log_info(f"📊 Dataset code fixed (attempt {retry_count}/{max_retries})")
+        messages.append(AIMessage(content=f"[Dataset] Code fixed: {fix_explanation[:100]}..."))
+        
+        # Emit fix applied event (use question_num=0 to indicate dataset-level fix)
+        emitter.emit_fix_applied("Dataset", 0, fix_explanation)
+        emitter.emit_status(f"Dataset code fixed, re-validating (attempt {retry_count}/{max_retries})")
+        
+        # Update the schema with the fixed creation code
+        from ..models import DatasetSchema
+        updated_schema = DatasetSchema(
+            tables=schema.tables,
+            relationships=schema.relationships,
+            domain=schema.domain,
+            problem_statement=schema.problem_statement,
+            creation_code=fixed_code,
+        )
+        
+        # Recreate dataset notebook with the fixed code
+        exporter = NotebookExporter(dataset_path=dataset_path)
+        dataset_notebook = exporter.create_dataset_notebook(updated_schema)
+        
+        # Clear node context
+        set_current_node(None)
+        
+        # Emit node end event
+        emitter.emit_node_end("fix_dataset", fixes_applied=1, retry_count=retry_count)
+        
+        return {
+            "dataset_schema": updated_schema,
+            "dataset_notebook": dataset_notebook,
+            "dataset_retry_count": retry_count,
+            "messages": messages,
+        }
+        
+    except Exception as e:
+        log_fix("Dataset", 0, False)
+        log_warning(f"[Dataset] Fix attempt {retry_count}/{max_retries} failed: {e}")
+        messages.append(AIMessage(content=f"[Dataset] Fix failed: {e}"))
+        
+        # Emit fix failed event
+        emitter.emit_fix_failed("Dataset", 0, str(e))
+        emitter.emit_status(f"Dataset fix attempt {retry_count}/{max_retries} failed: {str(e)[:100]}", level="warning")
+        
+        # Clear node context
+        set_current_node(None)
+        
+        # Emit node end event with error
+        emitter.emit_node_end("fix_dataset", fixes_applied=0, error=str(e), retry_count=retry_count)
+        
+        # Return original schema unchanged so validation can retry or fail
+        return {
+            "dataset_schema": schema,
+            "dataset_notebook": state["dataset_notebook"],
+            "dataset_retry_count": retry_count,
+            "messages": messages,
+        }
 
 
 def should_retry_dataset(state: AgentState) -> list[str]:
@@ -265,16 +381,23 @@ def should_retry_dataset(state: AgentState) -> list[str]:
         - ["run_sql_branch", "run_python_branch", "run_spark_branch"]: Validation passed, proceed to parallel branches
         - ["fail"]: Max retries exceeded, fail the workflow
     """
+    emitter = get_emitter()
     validation_passed = state.get("dataset_validation_passed", False)
     retry_count = state.get("dataset_retry_count", 0)
+    max_retries = settings.max_retries
     
     if validation_passed:
+        log_info("[Dataset] Validation passed, starting parallel branches")
+        emitter.emit_status("[Dataset] Validation passed, starting parallel branches")
         # Return list of all parallel branches to start
         return ["run_sql_branch", "run_python_branch", "run_spark_branch"]
-    elif retry_count < 3:
+    elif retry_count < max_retries:
+        log_info(f"[Dataset] Validation failed, will retry fix (attempt {retry_count + 1}/{max_retries})")
+        emitter.emit_status(f"[Dataset] Validation failed, will retry fix (attempt {retry_count + 1}/{max_retries})")
         return ["fix_dataset"]
     else:
-        log_warning("[Dataset] Max retries (3) exceeded. Workflow failed.")
+        log_warning(f"[Dataset] Max retries ({max_retries}) exceeded. Workflow failed.")
+        emitter.emit_status(f"[Dataset] Max retries ({max_retries}) exceeded. Workflow will fail.", level="error")
         return ["fail"]
 
 

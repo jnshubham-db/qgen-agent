@@ -1,6 +1,6 @@
 """DSPy Signatures for the Live Coding Agent."""
 
-from .code_fix import PythonCodeFix, SparkCodeFix, SQLCodeFix
+from .code_fix import DatasetCodeFix, PythonCodeFix, SparkCodeFix, SQLCodeFix
 from .dataset import ComplexDatasetSpec
 from .python import PythonQuestion
 from .spark import SparkQuestion
@@ -17,4 +17,5 @@ __all__ = [
     "SQLCodeFix",
     "PythonCodeFix",
     "SparkCodeFix",
+    "DatasetCodeFix",
 ]

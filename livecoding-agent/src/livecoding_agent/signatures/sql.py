@@ -28,6 +28,7 @@ class SQLQuestion(dspy.Signature):
     - Group by combined with joins and having clause.
     - Window functions combined with joins.
     - Many-to-many joins and row amplification control
+    - forward fill and backward fill logic
     - Explode / lateral view logic
 
     HARD (Expert SQL)(Use any one of the following concepts):

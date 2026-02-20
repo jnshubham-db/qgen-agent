@@ -65,9 +65,23 @@ def _fail_workflow(state: AgentState) -> dict:
     
     Called when dataset validation fails after max retries.
     """
+    from ..streaming import get_emitter
+    from ..config import settings
+    from ..logger import log_error
+    
+    emitter = get_emitter()
+    error_message = state.get("dataset_error", f"Dataset validation failed after {settings.max_retries} retries")
+    retry_count = state.get("dataset_retry_count", 0)
+    
+    # Emit events so UI knows the workflow has failed
+    emitter.emit_node_start("fail", "Workflow failed - dataset validation exhausted all retries")
+    log_error(f"[Workflow] Failed: {error_message}")
+    emitter.emit_workflow_error(f"Dataset validation failed after {retry_count} attempts: {error_message[:200]}")
+    emitter.emit_node_end("fail", success=False, error=error_message)
+    
     return {
         "success": False,
-        "error": state.get("dataset_error", "Dataset validation failed after 3 retries"),
+        "error": error_message,
     }
 
 
@@ -294,7 +308,7 @@ def run_agent(
     initial_state = create_initial_state(config)
     app = compile_workflow()
     
-    # Run the workflow (MLflow tracing removed - use SSE streaming for observability)
+    # Run the workflow (MLflow tracing removed - use WebSocket streaming for observability)
     final_state = app.invoke(initial_state)
     
     return _build_output(final_state, output_dir, output_dir_databricks)
@@ -321,7 +335,7 @@ async def run_agent_async(
     initial_state = create_initial_state(config)
     app = compile_workflow()
     
-    # Run the workflow (MLflow tracing removed - use SSE streaming for observability)
+    # Run the workflow (MLflow tracing removed - use WebSocket streaming for observability)
     final_state = await app.ainvoke(initial_state)
     
     return _build_output(final_state, output_dir, output_dir_databricks)

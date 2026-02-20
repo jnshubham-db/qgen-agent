@@ -85,3 +85,7 @@ precision = 2
 
 [tool.coverage.html]
 directory = "htmlcov"
+
+# Mark as workspace member so uv builds to workspace root dist/
+[tool.uv]
+# No sources needed, but this marks it as a workspace-aware package

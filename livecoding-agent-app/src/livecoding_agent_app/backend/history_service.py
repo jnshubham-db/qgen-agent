@@ -15,6 +15,7 @@ This approach handles:
 
 import json
 import tempfile
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,39 @@ from .app_config import get_app_config
 
 # Load environment variables from .env file
 load_dotenv()
+
+
+# =============================================================================
+# Cache Configuration
+# =============================================================================
+
+# Cache for file list - stores (timestamp, list of filenames)
+_file_list_cache: tuple[float, list[str]] | None = None
+_FILE_LIST_CACHE_TTL = 30  # seconds
+
+# Cache for execution records - stores {filename: (timestamp, execution_dict)}
+_execution_cache: dict[str, tuple[float, dict]] = {}
+_EXECUTION_CACHE_TTL = 300  # 5 minutes - executions don't change often
+
+
+def invalidate_cache(filename: str | None = None) -> None:
+    """Invalidate the cache.
+    
+    Args:
+        filename: If provided, only invalidate that specific execution.
+                  If None, invalidate the entire cache.
+    """
+    global _file_list_cache, _execution_cache
+    
+    if filename is None:
+        # Invalidate everything
+        _file_list_cache = None
+        _execution_cache.clear()
+    else:
+        # Invalidate specific file and file list
+        _file_list_cache = None
+        if filename in _execution_cache:
+            del _execution_cache[filename]
 
 
 # =============================================================================
@@ -117,6 +151,7 @@ def upload_to_volume(local_filepath: Path) -> bool:
     """Upload a local history file to the Unity Catalog Volume using SDK.
     
     Uses WorkspaceClient.files.upload() for reliable volume writes.
+    Also invalidates the cache to ensure fresh data on next read.
     
     Returns True if upload succeeded, False otherwise.
     """
@@ -132,23 +167,36 @@ def upload_to_volume(local_filepath: Path) -> bool:
         # Read local file and upload via SDK
         with open(local_filepath, "rb") as f:
             client.files.upload(target_path, f, overwrite=True)
+        # Invalidate cache for this file (and file list)
+        invalidate_cache(local_filepath.name)
         return True
     except Exception as e:
         print(f"Warning: Could not upload history to volume: {e}")
         return False
 
 
-def read_from_volume(filename: str) -> Optional[dict]:
+def read_from_volume(filename: str, force_refresh: bool = False) -> Optional[dict]:
     """Read a history file from the Unity Catalog Volume using SDK.
     
     Uses WorkspaceClient.files.download() for reliable volume reads.
-    The download() method returns a DownloadResponse with a .contents attribute
-    that is a file-like object.
+    Results are cached for _EXECUTION_CACHE_TTL seconds.
     
     Reference: https://databricks-sdk-py.readthedocs.io/en/latest/workspace/files/files.html
     
+    Args:
+        filename: The filename to read.
+        force_refresh: If True, bypass the cache and fetch fresh data.
+    
     Returns the parsed JSON dict, or None if read failed.
     """
+    global _execution_cache
+    
+    # Check cache first (unless force refresh)
+    if not force_refresh and filename in _execution_cache:
+        cache_time, cached_data = _execution_cache[filename]
+        if time.time() - cache_time < _EXECUTION_CACHE_TTL:
+            return cached_data
+    
     client = get_workspace_client()
     if client is None:
         return None
@@ -163,21 +211,38 @@ def read_from_volume(filename: str) -> Optional[dict]:
         content = response.contents.read()
         
         if isinstance(content, bytes):
-            return json.loads(content.decode("utf-8"))
+            data = json.loads(content.decode("utf-8"))
         else:
-            return json.loads(content)
+            data = json.loads(content)
+        
+        # Update cache
+        _execution_cache[filename] = (time.time(), data)
+        
+        return data
     except Exception as e:
         print(f"Warning: Could not read {filename} from volume: {e}")
         return None
 
 
-def list_volume_files() -> list[str]:
+def list_volume_files(force_refresh: bool = False) -> list[str]:
     """List all JSON files in the volume history directory.
     
     Uses WorkspaceClient.files.list_directory_contents() for reliable listing.
+    Results are cached for _FILE_LIST_CACHE_TTL seconds.
+    
+    Args:
+        force_refresh: If True, bypass the cache and fetch fresh data.
     
     Returns list of filenames (not full paths).
     """
+    global _file_list_cache
+    
+    # Check cache first (unless force refresh)
+    if not force_refresh and _file_list_cache is not None:
+        cache_time, cached_files = _file_list_cache
+        if time.time() - cache_time < _FILE_LIST_CACHE_TTL:
+            return cached_files
+    
     client = get_workspace_client()
     if client is None:
         return []
@@ -195,6 +260,9 @@ def list_volume_files() -> list[str]:
                 filename = file_info.path.split("/")[-1]
                 files.append(filename)
         
+        # Update cache
+        _file_list_cache = (time.time(), files)
+        
         return files
     except Exception as e:
         print(f"Warning: Could not list volume files: {e}")
@@ -205,6 +273,7 @@ def delete_from_volume(filename: str) -> bool:
     """Delete a history file from the Unity Catalog Volume using SDK.
     
     Uses WorkspaceClient.files.delete() for reliable deletion.
+    Also invalidates the cache for this file.
     
     Returns True if deletion succeeded, False otherwise.
     """
@@ -217,6 +286,8 @@ def delete_from_volume(filename: str) -> bool:
     
     try:
         client.files.delete(file_path)
+        # Invalidate cache for this file
+        invalidate_cache(filename)
         return True
     except Exception as e:
         print(f"Warning: Could not delete {filename} from volume: {e}")
@@ -234,9 +305,13 @@ def generate_execution_id() -> str:
 
 
 def get_execution_filename(execution_id: str, timestamp: datetime) -> str:
-    """Generate a filename for an execution record."""
-    date_str = timestamp.strftime("%Y-%m-%d")
-    return f"{date_str}_{execution_id}.json"
+    """Generate a filename for an execution record.
+    
+    Uses ISO format timestamp for proper chronological sorting.
+    """
+    # Use full ISO timestamp for proper sorting (e.g., 2026-01-29T16-30-45)
+    timestamp_str = timestamp.strftime("%Y-%m-%dT%H-%M-%S")
+    return f"{timestamp_str}_{execution_id}.json"
 
 
 # =============================================================================
@@ -362,26 +437,40 @@ def get_all_executions(limit: int = 50, offset: int = 0) -> list[dict]:
     
     Only reads from the Unity Catalog Volume (the permanent storage).
     Uses Databricks SDK for reliable volume access.
-    """
-    executions: list[dict] = []
     
+    Optimization: Sort filenames first (works for both old date-only format
+    and new timestamp format since both are ISO-based), then only read
+    the files needed for the requested page.
+    """
     # Get list of files from volume via SDK
     volume_files = list_volume_files()
     
     if not volume_files:
         return []
     
-    # Sort by filename (which includes date) descending
+    # Sort filenames in descending order (newest first)
+    # This works because filenames start with date/timestamp in ISO format:
+    # - Old format: 2026-01-29_exec-xxx.json
+    # - New format: 2026-01-29T16-30-45_exec-xxx.json
+    # Both sort correctly as strings in chronological order
     sorted_files = sorted(volume_files, reverse=True)
     
-    # Apply pagination
+    # Apply pagination to filenames first, then only read those files
     paginated_files = sorted_files[offset : offset + limit]
     
-    # Read each file
+    # Read only the files we need
+    executions = []
     for filename in paginated_files:
         execution = read_from_volume(filename)
         if execution:
             executions.append(execution)
+    
+    # Sort by actual timestamp for proper ordering within the page
+    # (handles case where multiple files have same date prefix)
+    executions.sort(
+        key=lambda x: x.get("timestamp", ""),
+        reverse=True
+    )
     
     return executions
 

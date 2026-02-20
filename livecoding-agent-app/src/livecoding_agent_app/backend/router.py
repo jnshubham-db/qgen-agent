@@ -1,7 +1,7 @@
 """API router for Q-gen Agent.
 
 This module provides REST API endpoints for:
-- Agent generation (streaming and non-streaming)
+- Agent generation (streaming via WebSocket and non-streaming)
 - Execution history
 - Settings management (read-only from config.json)
 - Health checks
@@ -9,17 +9,17 @@ This module provides REST API endpoints for:
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.iam import User as UserOut
 
 from .agent_service import (
     cancel_execution,
-    generate_mock_streaming_no_db,
-    generate_with_streaming_no_db,
+    generate_mock_websocket,
+    generate_with_websocket,
     get_running_execution_id,
+    resume_websocket_stream,
 )
 from .app_config import get_app_config
 from .config import conf
@@ -99,31 +99,15 @@ async def generate_notebooks(
     """Generate interview notebooks (non-streaming).
 
     Runs the livecoding-agent and collects all events, returning final result.
-    Use /agent/generate/stream for SSE streaming of events.
+    Use WebSocket endpoint /ws/agent/generate for real-time streaming of events.
     """
-    import json
+    from .agent_service import generate_collect_events
     
     try:
         config = request.config
-        events = []
-        notebooks = []
-
-        # Choose generator based on mock flag
-        generator = generate_mock_streaming_no_db(config) if mock else generate_with_streaming_no_db(config)
-
-        async for event_str in generator:
-            # Parse SSE format: "event: type\ndata: {...}\n\n"
-            for line in event_str.strip().split("\n"):
-                if line.startswith("data:"):
-                    data = json.loads(line[5:].strip())
-                    events.append(data)
-
-                    if data.get("event_type") == "notebook_generated":
-                        notebooks.append({
-                            "filename": data.get("metadata", {}).get("filename", ""),
-                            "path": data.get("metadata", {}).get("filename", ""),
-                            "is_solution": data.get("metadata", {}).get("is_solution", False),
-                        })
+        
+        # Collect all events from the agent run
+        events, notebooks = await generate_collect_events(config, mock=mock)
 
         execution_id = events[0].get("metadata", {}).get("execution_id", "") if events else ""
         success = any(e.get("event_type") == "workflow_end" and e.get("metadata", {}).get("success") for e in events)
@@ -142,40 +126,114 @@ async def generate_notebooks(
         )
 
 
-@api.post("/agent/generate/stream", operation_id="generateNotebooksStream")
-async def generate_notebooks_stream(
-    request: GenerateRequest,
+@api.websocket("/ws/agent/generate")
+async def websocket_generate(
+    websocket: WebSocket,
     mock: bool = Query(default=False, description="Use mock streaming for UI development/testing"),
-) -> StreamingResponse:
-    """Generate interview notebooks with SSE streaming.
+):
+    """Generate interview notebooks with WebSocket streaming.
 
-    Returns a stream of Server-Sent Events (SSE) with agent progress.
+    Accepts a WebSocket connection and streams agent events in real-time.
     
-    This endpoint executes the livecoding-agent and streams events in real-time.
-    The agent runs in a background thread while events are pushed to an SSE stream.
+    Protocol:
+    1. Client connects to WebSocket
+    2. Client sends: {"type": "start", "config": {...agent config...}}
+       Or for reconnection: {"type": "resume", "execution_id": "..."}
+    3. Server streams: {"type": "event", "data": {...streaming event...}}
+    4. Server sends heartbeats: {"type": "heartbeat", "timestamp": "...", "count": N}
+    5. Client can send: {"type": "cancel"} to stop execution
+    6. Server sends: {"type": "complete"} when done
     
     Query params:
     - mock=false (default): Run the actual livecoding-agent with live streaming
     - mock=true: Use synthetic mock events for UI development/testing
     """
-    config = request.config
-
-    if mock:
-        # Use simplified mock streaming for UI development
-        generator = generate_mock_streaming_no_db(config)
-    else:
-        # Run actual agent with live streaming
-        generator = generate_with_streaming_no_db(config)
-
-    return StreamingResponse(
-        generator,
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    await websocket.accept()
+    
+    execution_started = False
+    
+    try:
+        # Wait for start message with config
+        message = await websocket.receive_json()
+        msg_type = message.get("type")
+        
+        if msg_type == "resume":
+            # Client is trying to resume an existing execution
+            execution_id = message.get("execution_id")
+            running_id = get_running_execution_id()
+            
+            if running_id and running_id == execution_id:
+                # Execution is still running - reconnect to it
+                from .agent_service import resume_websocket_stream
+                execution_started = True
+                await resume_websocket_stream(websocket, execution_id)
+            else:
+                # Execution not found or already completed
+                await websocket.send_json({
+                    "type": "error",
+                    "message": f"Execution {execution_id} not found or already completed"
+                })
+                await websocket.close(code=1008, reason="Execution not found")
+            return
+        
+        if msg_type != "start":
+            await websocket.send_json({
+                "type": "error",
+                "message": "Expected 'start' or 'resume' message"
+            })
+            await websocket.close(code=1008, reason="Expected start message")
+            return
+        
+        # Check if there's already a running execution
+        running_id = get_running_execution_id()
+        if running_id:
+            await websocket.send_json({
+                "type": "error",
+                "message": f"An execution is already running (ID: {running_id}). Please wait or cancel it first."
+            })
+            await websocket.close(code=1008, reason="Execution already running")
+            return
+        
+        # Parse config from message
+        from .models import AgentConfigIn
+        try:
+            config = AgentConfigIn(**message["config"])
+        except Exception as e:
+            await websocket.send_json({
+                "type": "error",
+                "message": f"Invalid config: {e}"
+            })
+            await websocket.close(code=1008, reason="Invalid config")
+            return
+        
+        execution_started = True
+        
+        # Run generation with WebSocket
+        if mock:
+            await generate_mock_websocket(websocket, config)
+        else:
+            await generate_with_websocket(websocket, config)
+            
+    except WebSocketDisconnect:
+        # Client disconnected
+        # Only cancel if we actually started an execution and the process is still running
+        if execution_started:
+            running_id = get_running_execution_id()
+            if running_id:
+                # Don't cancel immediately - the agent process will continue
+                # and the execution can be resumed if client reconnects quickly
+                # The process will eventually complete and update the execution status
+                print(f"[WebSocket] Client disconnected during execution {running_id}")
+                # Note: We don't cancel here to allow for reconnection
+                # The process will complete in the background and update the execution
+    except Exception as e:
+        try:
+            await websocket.send_json({
+                "type": "error",
+                "message": str(e)
+            })
+        except Exception:
+            pass  # Connection may already be closed
 
 
 @api.post("/agent/cancel", operation_id="cancelExecution")
@@ -305,6 +363,17 @@ async def update_execution_record(execution_id: str, updates: dict) -> dict:
     if not execution:
         raise HTTPException(status_code=404, detail="Execution not found")
     return execution
+
+
+@api.delete("/history/{execution_id}", operation_id="deleteExecution")
+async def delete_execution_record(execution_id: str) -> dict:
+    """Delete an execution history record."""
+    from .history_service import delete_execution
+    
+    deleted = delete_execution(execution_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    return {"success": True, "message": f"Execution {execution_id} deleted successfully"}
 
 
 # =============================================================================

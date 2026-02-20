@@ -24,15 +24,19 @@ class PythonQuestion(dspy.Signature):
 
     MEDIUM (Data Handling & Correctness):
     The question MUST be based on exactly ONE category:
-    - Hash Map / Dictionary (grouping, deduplication, lookup)
     - Two-Pointer (basic index-based traversal)
-    - Prefix / Running Computation (running sums, cumulative state)
-    - Aggregation Logic (group-by and in-memory aggregation)
+    - Dictionary operations (traversal, replacement)
     - Data Transformation (normalize, filter, reshape records)
     - Sorting with Rules (custom keys, multi-field ordering)
     - Simple Recursion (single base case, no trees)
     - Stateful Logic (consecutive or sequential pattern detection)
 
+    HARD (Data Handling & Correctness):
+    The question MUST be based on exactly ONE category:
+    - Hash Map / Dictionary (grouping, deduplication, lookup)
+    - Prefix / Running Computation (running sums, cumulative state)
+    - Aggregation Logic (group-by and in-memory aggregation)
+    
     --------------------
     UNIQUENESS RULE (CRITICAL)
     --------------------
@@ -47,7 +51,7 @@ class PythonQuestion(dspy.Signature):
     Rules:
     - Avoid classic DSA puzzles.
     - Prefer realistic data examples.
-    - Solvable in 5–15 minutes.
+    - Solvable in 5–10 minutes.
     - Focus on clarity, correctness, and edge cases.
     - Do NOT mix multiple categories. Mix categories for hard difficulty questions.
     """
@@ -87,14 +91,14 @@ class PythonQuestion(dspy.Signature):
         Must contain the following sections IN ORDER:
 
         ## Problem Statement
-        - 1–2 lines describing the task
+        - 1–2 lines describing the task in simple language
 
         ## Constraints & Edge Cases
-        - Assumptions and edge cases(max 1-2 lines)
+        - Assumptions and edge cases(max 1-2 lines in simple language)
 
         ## Example
-        - Python-literal input in a fenced code block
-        - Python-literal output in a fenced code block
+        - Python-literal input in a fenced code block with input header
+        - Python-literal output in a fenced code block with output header
 
         Do NOT include starter code in this field.
         """

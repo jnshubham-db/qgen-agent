@@ -1,6 +1,6 @@
 """DSPy Modules for the Live Coding Agent."""
 
-from .code_fixer import PythonCodeFixer, SparkCodeFixer, SQLCodeFixer
+from .code_fixer import DatasetCodeFixer, PythonCodeFixer, SparkCodeFixer, SQLCodeFixer
 from .dataset_generator import DatasetGenerator
 from .python_generator import PythonGenerator
 from .spark_generator import SparkGenerator
@@ -14,4 +14,5 @@ __all__ = [
     "SQLCodeFixer",
     "PythonCodeFixer",
     "SparkCodeFixer",
+    "DatasetCodeFixer",
 ]

@@ -233,3 +233,13 @@ class DatasetConfig(BaseModel):
         default=None,
         description="DEPRECATED: Use dataset_description instead. Legacy domain field.",
     )
+    
+    # Dataset generation options (passed from UI)
+    complex_dataset: bool = Field(
+        default=False,
+        description="If True, inject data quality issues for optimization questions",
+    )
+    generate_third_table: bool = Field(
+        default=False,
+        description="If True, generate an optional auxiliary table",
+    )

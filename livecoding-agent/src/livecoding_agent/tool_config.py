@@ -20,9 +20,18 @@ from databricks.sdk.service.catalog import VolumeType
 from databricks.sdk.service.jobs import JobSettings
 from databricks.sdk.service.workspace import ImportFormat, Language
 from pydantic import BaseModel, Field
+from typing import Callable
 
 from .config import get_workspace_client
 from .logger import log_debug, log_info, log_warning
+
+
+# =============================================================================
+# Progress Callback Type
+# =============================================================================
+
+# Callback signature: (resource_id: str, status: str, message: str) -> None
+ProgressCallback = Optional[Callable[[str, str, str], None]]
 
 
 # =============================================================================
@@ -88,11 +97,12 @@ def _get_default_tools(validation_path: str = DEFAULT_VALIDATION_PATH) -> list[T
     Returns:
         List of default ToolConfig objects
     """
+    # Use display names for proper capitalization (SQL, not Sql)
     tool_types = [
-        ("dataset", "Validate and generate the dataset notebook - creates CSV files at the configured path"),
-        ("sql", "Validate SQL question and answer notebooks - runs both notebooks to verify SQL queries execute correctly"),
-        ("python", "Validate Python question and answer notebooks - runs both notebooks to verify Python code executes correctly"),
-        ("spark", "Validate Spark optimization question and answer notebooks - runs both notebooks to verify PySpark code executes correctly"),
+        ("dataset", "Dataset", "Validate and generate the dataset notebook - creates CSV files at the configured path"),
+        ("sql", "SQL", "Validate SQL question and answer notebooks - runs both notebooks to verify SQL queries execute correctly"),
+        ("python", "Python", "Validate Python question and answer notebooks - runs both notebooks to verify Python code executes correctly"),
+        ("spark", "Spark", "Validate Spark optimization question and answer notebooks - runs both notebooks to verify PySpark code executes correctly"),
     ]
     
     return [
@@ -101,10 +111,10 @@ def _get_default_tools(validation_path: str = DEFAULT_VALIDATION_PATH) -> list[T
             tool_description=description,
             notebook_path=f"{validation_path}/",
             notebook_name=f"{tool_type}_validation.py",
-            job_name=f"[LCA]{tool_type.title()}_Validation_Job",
+            job_name=f"[LCA]{display_name}_Validation_Job",
             job_task_key=f"{tool_type}_validation_task",
         )
-        for tool_type, description in tool_types
+        for tool_type, display_name, description in tool_types
     ]
 
 
@@ -411,6 +421,7 @@ def setup_unity_catalog(
     catalog: str = DEFAULT_CATALOG,
     schema: str = DEFAULT_SCHEMA,
     volume: str = DEFAULT_VOLUME,
+    progress_callback: ProgressCallback = None,
 ) -> str:
     """Set up Unity Catalog resources for dataset storage.
     
@@ -426,47 +437,64 @@ def setup_unity_catalog(
         catalog: Catalog name
         schema: Schema name
         volume: Volume name (base volume, e.g., 'qgen_data')
+        progress_callback: Optional callback for progress updates
         
     Returns:
         Volume base path (e.g., /Volumes/catalog/schema/qgen_data)
     """
+    def notify(resource_id: str, status: str, message: str = ""):
+        if progress_callback:
+            progress_callback(resource_id, status, message)
+    
     # Create catalog if not exists
+    notify("catalog", "in_progress")
     try:
         client.catalogs.get(catalog)
         log_info(f"📁 Catalog already exists: {catalog}")
+        notify("catalog", "exists", "Already exists")
     except Exception:
         try:
             client.catalogs.create(name=catalog)
             log_info(f"✅ Created catalog: {catalog}")
+            notify("catalog", "success", "Created")
         except Exception as e:
             if "already exists" in str(e).lower():
                 log_info(f"📁 Catalog already exists: {catalog}")
+                notify("catalog", "exists", "Already exists")
             else:
                 log_warning(f"Could not create catalog: {e}")
+                notify("catalog", "failed", str(e)[:50])
                 raise
     
     # Create schema if not exists
     full_schema = f"{catalog}.{schema}"
+    notify("schema", "in_progress")
     try:
         client.schemas.get(full_name=full_schema)
         log_info(f"📁 Schema already exists: {full_schema}")
+        notify("schema", "exists", "Already exists")
     except Exception:
         try:
             client.schemas.create(name=schema, catalog_name=catalog)
             log_info(f"✅ Created schema: {full_schema}")
+            notify("schema", "success", "Created")
         except Exception as e:
             if "already exists" in str(e).lower():
                 log_info(f"📁 Schema already exists: {full_schema}")
+                notify("schema", "exists", "Already exists")
             else:
                 log_warning(f"Could not create schema: {e}")
+                notify("schema", "failed", str(e)[:50])
                 raise
     
     # Create volume if not exists
     full_volume = f"{catalog}.{schema}.{volume}"
     volume_path = f"/Volumes/{catalog}/{schema}/{volume}"
+    notify("volume", "in_progress")
     try:
         client.volumes.read(full_name=full_volume)
         log_info(f"📁 Volume already exists: {full_volume}")
+        notify("volume", "exists", "Already exists")
     except Exception:
         try:
             client.volumes.create(
@@ -476,11 +504,14 @@ def setup_unity_catalog(
                 volume_type=VolumeType.MANAGED,
             )
             log_info(f"✅ Created volume: {full_volume}")
+            notify("volume", "success", "Created")
         except Exception as e:
             if "already exists" in str(e).lower():
                 log_info(f"📁 Volume already exists: {full_volume}")
+                notify("volume", "exists", "Already exists")
             else:
                 log_warning(f"Could not create volume: {e}")
+                notify("volume", "failed", str(e)[:50])
                 raise
     
     return volume_path
@@ -489,6 +520,7 @@ def setup_unity_catalog(
 def setup_workspace_paths(
     client: WorkspaceClient,
     workspace_base_path: str = DEFAULT_WORKSPACE_BASE_PATH,
+    progress_callback: ProgressCallback = None,
 ) -> dict[str, str]:
     """Set up Databricks Workspace folder structure.
     
@@ -499,10 +531,15 @@ def setup_workspace_paths(
     Args:
         client: WorkspaceClient instance
         workspace_base_path: Base path in Databricks Workspace
+        progress_callback: Optional callback for progress updates
         
     Returns:
         Dictionary with created paths
     """
+    def notify(resource_id: str, status: str, message: str = ""):
+        if progress_callback:
+            progress_callback(resource_id, status, message)
+    
     base = workspace_base_path.rstrip("/")
     paths = {
         "base": base,
@@ -510,15 +547,31 @@ def setup_workspace_paths(
         "validation": f"{base}/validation",
     }
     
+    # Map folder names to resource IDs
+    folder_resource_map = {
+        "code": "folder_code",
+        "validation": "folder_validation",
+    }
+    
     for name, path in paths.items():
+        resource_id = folder_resource_map.get(name)
+        if resource_id:
+            notify(resource_id, "in_progress")
+        
         try:
             client.workspace.mkdirs(path)
             log_info(f"✅ Created workspace folder: {path}")
+            if resource_id:
+                notify(resource_id, "success", "Created")
         except Exception as e:
             if "already exists" in str(e).lower():
                 log_info(f"📁 Workspace folder already exists: {path}")
+                if resource_id:
+                    notify(resource_id, "exists", "Already exists")
             else:
                 log_warning(f"Could not create folder {path}: {e}")
+                if resource_id:
+                    notify(resource_id, "failed", str(e)[:50])
     
     return paths
 
@@ -641,6 +694,8 @@ def configure_workspace_with_options(
     volume: str = DEFAULT_VOLUME,
     workspace_base_path: str = DEFAULT_WORKSPACE_BASE_PATH,
     save_config: bool = True,
+    progress_callback: ProgressCallback = None,
+    action_callback: Optional[Callable[[str], None]] = None,
 ) -> tuple[dict[str, int], ToolsConfiguration]:
     """Set up the workspace with custom configuration.
     
@@ -667,21 +722,34 @@ def configure_workspace_with_options(
         volume: Volume name within the schema (base volume)
         workspace_base_path: Base path in Databricks Workspace
         save_config: Whether to save tool_config.json (default True)
+        progress_callback: Optional callback for resource status updates
+        action_callback: Optional callback for current action updates
     
     Returns:
         Tuple of (job_ids dict, configuration used)
     """
+    def set_action(action: str):
+        if action_callback:
+            action_callback(action)
+    
     client = get_workspace_client()
     
     # Step 1: Set up Unity Catalog resources (volume for datasets + history)
+    set_action("Setting up Unity Catalog resources...")
     log_info("\n📦 Setting up Unity Catalog resources...")
-    volume_base_path = setup_unity_catalog(client, catalog, schema, volume)
+    volume_base_path = setup_unity_catalog(
+        client, catalog, schema, volume, progress_callback
+    )
     
     # Step 2: Set up Workspace folder structure
+    set_action("Setting up Workspace folders...")
     log_info("\n📂 Setting up Workspace folders...")
-    workspace_paths = setup_workspace_paths(client, workspace_base_path)
+    workspace_paths = setup_workspace_paths(
+        client, workspace_base_path, progress_callback
+    )
     
     # Step 3: Create configuration from the paths
+    set_action("Creating configuration...")
     config = create_config_from_paths(
         volume_base_path=volume_base_path,
         workspace_base_path=workspace_base_path,
@@ -696,7 +764,14 @@ def configure_workspace_with_options(
     validation_folder = workspace_paths["validation"]
     
     for tool in config.tools:
+        tool_display_name = tool.tool_name.replace("_", " ").title()
+        set_action(f"Configuring {tool_display_name}...")
         log_info(f"\n📋 Configuring tool: {tool.tool_name}")
+        
+        # Notify notebook upload starting
+        notebook_resource_id = f"notebook_{tool.tool_name}"
+        if progress_callback:
+            progress_callback(notebook_resource_id, "in_progress", "")
         
         # Create and upload sample notebook to the new validation path
         notebook_content = create_sample_validation_notebook(tool.tool_name)
@@ -708,8 +783,20 @@ def configure_workspace_with_options(
             notebook_content,
         )
         
+        if progress_callback:
+            progress_callback(notebook_resource_id, "success", "Uploaded")
+        
+        # Notify job creation starting
+        job_resource_id = f"job_{tool.tool_name}"
+        if progress_callback:
+            progress_callback(job_resource_id, "in_progress", "")
+        
         # Create or update job
         job_id = create_validation_job(client, tool, notebook_full_path)
         job_ids[tool.tool_name] = job_id
+        
+        if progress_callback:
+            progress_callback(job_resource_id, "success", f"ID: {job_id}")
     
+    set_action("Deployment complete!")
     return job_ids, config

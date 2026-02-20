@@ -1,16 +1,54 @@
 /**
  * Global context for generation state management.
- * Manages streaming events, node statuses, and per-node logs.
+ * Manages WebSocket streaming events, node statuses, and per-node logs.
  * 
  * Key features:
+ * - WebSocket-based real-time event streaming with automatic reconnection
  * - Maps call_id to individual question nodes for proper log routing
  * - Persists state to sessionStorage for page refresh resilience
  * - Uses atomic state updates to prevent graph flickering
+ * - Exponential backoff for reconnection attempts
  */
 
 import { createContext, useContext, useState, useCallback, useRef, ReactNode, useEffect } from 'react';
 import type { AgentConfig, StreamingEvent, NodeStatus } from '@/components/workflow/types';
 import { mapEventToReactFlowNodeId } from '@/components/workflow/ReactFlowGraph';
+
+/**
+ * Get WebSocket URL from the current page location.
+ * Converts http:// to ws:// and https:// to wss://
+ */
+function getWebSocketUrl(path: string): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}${path}`;
+}
+
+/**
+ * WebSocket message types from server
+ */
+interface WebSocketMessage {
+  type: 'event' | 'heartbeat' | 'error' | 'cancelled' | 'complete' | 'resumed';
+  data?: StreamingEvent;
+  message?: string;
+  execution_id?: string;
+  timestamp?: string;
+  count?: number;
+}
+
+/**
+ * WebSocket connection state
+ */
+type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+
+/**
+ * Reconnection configuration
+ */
+const RECONNECT_CONFIG = {
+  maxAttempts: 5,
+  baseDelayMs: 1000,
+  maxDelayMs: 30000,
+  backoffMultiplier: 2,
+};
 
 const SESSION_STORAGE_KEY = 'qgen-generation-state';
 
@@ -23,6 +61,8 @@ interface GenerationState {
   error: string | null;
   executionId: string | null;
   notebooks: Array<{ filename: string; path: string; is_solution: boolean; workspace_url: string }>;
+  connectionState: ConnectionState;
+  reconnectAttempts: number;
 }
 
 interface GenerationContextValue extends GenerationState {
@@ -30,6 +70,7 @@ interface GenerationContextValue extends GenerationState {
   stopGeneration: () => void;
   clearGeneration: () => void;
   getNodeLogs: (nodeId: string) => StreamingEvent[];
+  reconnect: () => Promise<void>;
 }
 
 const DEFAULT_STATE: GenerationState = {
@@ -41,6 +82,8 @@ const DEFAULT_STATE: GenerationState = {
   error: null,
   executionId: null,
   notebooks: [],
+  connectionState: 'disconnected',
+  reconnectAttempts: 0,
 };
 
 /**
@@ -57,6 +100,8 @@ function loadPersistedState(): GenerationState {
       return {
         ...parsed,
         isGenerating: false, // Connection is lost on refresh
+        connectionState: 'disconnected' as ConnectionState,
+        reconnectAttempts: 0,
       };
     }
   } catch (e) {
@@ -192,22 +237,96 @@ function getRelevantNodeIds(
     }
   }
   
+  // Fix events - map to appropriate fix node based on section in metadata or node_name
+  if (event.event_type === 'fix_start' || event.event_type === 'fix_applied' || event.event_type === 'fix_failed') {
+    const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+    if (section.includes('dataset')) {
+      nodeIds.push('fix_dataset');
+      nodeIds.push('val_dataset'); // Also add to validation node for context
+    } else if (section.includes('sql')) {
+      nodeIds.push('fix_sql');
+    } else if (section.includes('python')) {
+      nodeIds.push('fix_py');
+    } else if (section.includes('spark')) {
+      nodeIds.push('fix_spark');
+    }
+  }
+  
+  // Validation events for dataset - also route to check_dataset
+  if (event.event_type === 'validation_start' || event.event_type === 'validation_result') {
+    const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+    if (section.includes('dataset')) {
+      nodeIds.push('val_dataset');
+      nodeIds.push('check_dataset');
+    }
+  }
+  
+  // Status events - try to route to relevant node based on content
+  if (event.event_type === 'status') {
+    const content = String(event.content || '').toLowerCase();
+    if (content.includes('dataset') && (content.includes('fix') || content.includes('retry'))) {
+      nodeIds.push('fix_dataset');
+      nodeIds.push('val_dataset');
+    }
+  }
+  
   return [...new Set(nodeIds)]; // Remove duplicates
 }
 
 export function GenerationProvider({ children }: GenerationProviderProps) {
   // Initialize state from sessionStorage (for page refresh resilience)
   const [state, setState] = useState<GenerationState>(() => loadPersistedState());
-  const abortControllerRef = useRef<AbortController | null>(null);
+  
+  // WebSocket reference for streaming connection
+  const websocketRef = useRef<WebSocket | null>(null);
   
   // Track call_id to question node mapping (e.g., "abc-123" -> "sql_q1")
   // This allows us to route LLM events to specific question nodes
   const callIdToNodeMapRef = useRef<Record<string, string>>({});
+  
+  // Reconnection state
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const shouldReconnectRef = useRef<boolean>(false);
+  const currentConfigRef = useRef<AgentConfig | null>(null);
+  const currentExecutionIdRef = useRef<string | null>(null);
+  const isUnmountedRef = useRef<boolean>(false);
 
   // Persist state to sessionStorage whenever it changes
   useEffect(() => {
     persistState(state);
   }, [state]);
+  
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      isUnmountedRef.current = true;
+      
+      // Clear any pending reconnection
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      
+      // Close WebSocket connection
+      if (websocketRef.current) {
+        shouldReconnectRef.current = false;
+        websocketRef.current.close();
+        websocketRef.current = null;
+      }
+    };
+  }, []);
+  
+  /**
+   * Calculate delay for reconnection with exponential backoff
+   */
+  const getReconnectDelay = useCallback((attempt: number): number => {
+    const delay = Math.min(
+      RECONNECT_CONFIG.baseDelayMs * Math.pow(RECONNECT_CONFIG.backoffMultiplier, attempt),
+      RECONNECT_CONFIG.maxDelayMs
+    );
+    // Add some jitter to prevent thundering herd
+    return delay + Math.random() * 1000;
+  }, []);
 
   /**
    * Process a streaming event with a single atomic state update.
@@ -420,41 +539,99 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
         }
 
         case 'validation_result': {
-          if (event.metadata?.passed === false) {
-            // Validation failed - show retrying state
-            const nodeName = event.node_name;
-            if (nodeName?.includes('sql')) {
-              newNodeStatuses['check_sql'] = 'retrying';
-              newNodeStatuses['fix_sql'] = 'running';
-            } else if (nodeName?.includes('python')) {
-              newNodeStatuses['check_py'] = 'retrying';
-              newNodeStatuses['fix_py'] = 'running';
-            } else if (nodeName?.includes('spark')) {
-              newNodeStatuses['check_spark'] = 'retrying';
-              newNodeStatuses['fix_spark'] = 'running';
-            } else if (nodeName?.includes('dataset')) {
-              newNodeStatuses['check_dataset'] = 'retrying';
-              newNodeStatuses['fix_dataset'] = 'running';
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          const passed = event.metadata?.passed === true;
+          const isFinal = event.metadata?.is_final === true;
+          
+          if (!passed) {
+            // Validation failed - show retrying state if not final
+            if (section.includes('sql')) {
+              newNodeStatuses['check_sql'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_sql'] = 'running';
+            } else if (section.includes('python')) {
+              newNodeStatuses['check_py'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_py'] = 'running';
+            } else if (section.includes('spark')) {
+              newNodeStatuses['check_spark'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_spark'] = 'running';
+            } else if (section.includes('dataset')) {
+              newNodeStatuses['check_dataset'] = isFinal ? 'error' : 'retrying';
+              if (!isFinal) newNodeStatuses['fix_dataset'] = 'running';
             }
+          } else {
+            // Validation passed
+            if (section.includes('sql')) {
+              newNodeStatuses['check_sql'] = 'success';
+              newNodeStatuses['val_sql'] = 'success';
+            } else if (section.includes('python')) {
+              newNodeStatuses['check_py'] = 'success';
+              newNodeStatuses['val_py'] = 'success';
+            } else if (section.includes('spark')) {
+              newNodeStatuses['check_spark'] = 'success';
+              newNodeStatuses['val_spark'] = 'success';
+            } else if (section.includes('dataset')) {
+              newNodeStatuses['check_dataset'] = 'success';
+              newNodeStatuses['val_dataset'] = 'success';
+              // When dataset passes, fork starts running
+              newNodeStatuses['fork'] = 'running';
+            }
+          }
+          break;
+        }
+        
+        case 'fix_start': {
+          // Fix attempt starting - show fix node as running
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          const retryAttempt = event.metadata?.retry_attempt as number | undefined;
+          const maxRetries = event.metadata?.max_retries as number | undefined;
+          
+          if (section.includes('sql')) {
+            newNodeStatuses['fix_sql'] = 'running';
+            newNodeStatuses['check_sql'] = 'retrying';
+          } else if (section.includes('python')) {
+            newNodeStatuses['fix_py'] = 'running';
+            newNodeStatuses['check_py'] = 'retrying';
+          } else if (section.includes('spark')) {
+            newNodeStatuses['fix_spark'] = 'running';
+            newNodeStatuses['check_spark'] = 'retrying';
+          } else if (section.includes('dataset')) {
+            newNodeStatuses['fix_dataset'] = 'running';
+            newNodeStatuses['check_dataset'] = 'retrying';
           }
           break;
         }
 
         case 'fix_applied': {
-          // Fix completed, back to validation
-          const fixNode = event.node_name;
-          if (fixNode?.includes('sql')) {
+          // Fix completed successfully, back to validation
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          if (section.includes('sql')) {
             newNodeStatuses['fix_sql'] = 'success';
             newNodeStatuses['val_sql'] = 'running';
-          } else if (fixNode?.includes('python')) {
+          } else if (section.includes('python')) {
             newNodeStatuses['fix_py'] = 'success';
             newNodeStatuses['val_py'] = 'running';
-          } else if (fixNode?.includes('spark')) {
+          } else if (section.includes('spark')) {
             newNodeStatuses['fix_spark'] = 'success';
             newNodeStatuses['val_spark'] = 'running';
-          } else if (fixNode?.includes('dataset')) {
+          } else if (section.includes('dataset')) {
             newNodeStatuses['fix_dataset'] = 'success';
             newNodeStatuses['val_dataset'] = 'running';
+          }
+          break;
+        }
+        
+        case 'fix_failed': {
+          // Fix attempt failed - show fix node with error status
+          // Note: Workflow may still retry with another fix attempt
+          const section = String(event.metadata?.section || event.node_name || '').toLowerCase();
+          if (section.includes('sql')) {
+            newNodeStatuses['fix_sql'] = 'error';
+          } else if (section.includes('python')) {
+            newNodeStatuses['fix_py'] = 'error';
+          } else if (section.includes('spark')) {
+            newNodeStatuses['fix_spark'] = 'error';
+          } else if (section.includes('dataset')) {
+            newNodeStatuses['fix_dataset'] = 'error';
           }
           break;
         }
@@ -527,14 +704,216 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
     });
   }, []);
 
+  /**
+   * Create and manage WebSocket connection with reconnection support
+   */
+  const createWebSocket = useCallback((
+    config: AgentConfig,
+    isReconnect: boolean = false,
+    resolve?: (value: void) => void,
+    reject?: (reason: Error) => void
+  ) => {
+    if (isUnmountedRef.current) return;
+    
+    // Update connection state
+    setState(prev => ({
+      ...prev,
+      connectionState: isReconnect ? 'reconnecting' : 'connecting',
+    }));
+    
+    try {
+      const wsUrl = getWebSocketUrl('/api/ws/agent/generate');
+      const ws = new WebSocket(wsUrl);
+      websocketRef.current = ws;
+      currentConfigRef.current = config;
+      shouldReconnectRef.current = true;
+
+      ws.onopen = () => {
+        if (isUnmountedRef.current) {
+          ws.close();
+          return;
+        }
+        
+        console.log('WebSocket connected');
+        
+        // Reset reconnect attempts on successful connection
+        setState(prev => ({
+          ...prev,
+          connectionState: 'connected',
+          reconnectAttempts: 0,
+          error: isReconnect ? null : prev.error, // Clear error on reconnect
+        }));
+        
+        // If reconnecting and we have an execution ID, try to resume
+        if (isReconnect && currentExecutionIdRef.current) {
+          console.log('Attempting to resume execution:', currentExecutionIdRef.current);
+          ws.send(JSON.stringify({ 
+            type: 'resume', 
+            execution_id: currentExecutionIdRef.current 
+          }));
+        } else {
+          // Send start message with config
+          ws.send(JSON.stringify({ type: 'start', config }));
+        }
+      };
+
+      ws.onmessage = (event) => {
+        if (isUnmountedRef.current) return;
+        
+        try {
+          const message: WebSocketMessage = JSON.parse(event.data);
+          
+          switch (message.type) {
+            case 'event':
+              if (message.data) {
+                // Track execution_id from workflow_start event
+                if (message.data.event_type === 'workflow_start' && message.data.metadata?.execution_id) {
+                  currentExecutionIdRef.current = message.data.metadata.execution_id as string;
+                }
+                processEvent(message.data);
+              }
+              break;
+            
+            case 'resumed':
+              // Successfully resumed an existing execution
+              console.log('Successfully resumed execution:', message.execution_id);
+              break;
+            
+            case 'heartbeat':
+              // Heartbeat received - connection is alive
+              // Update last heartbeat timestamp for monitoring
+              console.debug('Heartbeat received:', message.count);
+              break;
+            
+            case 'error':
+              shouldReconnectRef.current = false; // Don't reconnect on server error
+              currentExecutionIdRef.current = null;
+              setState(prev => ({
+                ...prev,
+                error: message.message || 'Unknown error',
+                isGenerating: false,
+                connectionState: 'disconnected',
+              }));
+              break;
+            
+            case 'cancelled':
+              shouldReconnectRef.current = false;
+              currentExecutionIdRef.current = null;
+              setState(prev => ({
+                ...prev,
+                error: 'Execution cancelled by user',
+                isGenerating: false,
+                connectionState: 'disconnected',
+              }));
+              break;
+            
+            case 'complete':
+              shouldReconnectRef.current = false; // Generation complete, no need to reconnect
+              currentExecutionIdRef.current = null;
+              setState(prev => ({
+                ...prev,
+                isGenerating: false,
+                connectionState: 'disconnected',
+              }));
+              break;
+          }
+        } catch (e) {
+          console.warn('Failed to parse WebSocket message:', event.data, e);
+        }
+      };
+
+      ws.onerror = (error) => {
+        console.error('WebSocket error:', error);
+        // Don't update state here - let onclose handle it
+      };
+
+      ws.onclose = (event) => {
+        if (isUnmountedRef.current) return;
+        
+        websocketRef.current = null;
+        const wasClean = event.wasClean;
+        const closeCode = event.code;
+        
+        console.log(`WebSocket closed: code=${closeCode}, clean=${wasClean}`);
+        
+        setState(prev => {
+          // Check if we should attempt reconnection
+          const shouldAttemptReconnect = 
+            shouldReconnectRef.current && 
+            prev.isGenerating && 
+            !wasClean &&
+            prev.reconnectAttempts < RECONNECT_CONFIG.maxAttempts &&
+            currentConfigRef.current !== null;
+          
+          if (shouldAttemptReconnect) {
+            // Schedule reconnection
+            const delay = getReconnectDelay(prev.reconnectAttempts);
+            console.log(`Scheduling reconnection in ${delay}ms (attempt ${prev.reconnectAttempts + 1})`);
+            
+            reconnectTimeoutRef.current = setTimeout(() => {
+              if (!isUnmountedRef.current && currentConfigRef.current) {
+                createWebSocket(currentConfigRef.current, true, resolve, reject);
+              }
+            }, delay);
+            
+            return {
+              ...prev,
+              connectionState: 'reconnecting',
+              reconnectAttempts: prev.reconnectAttempts + 1,
+            };
+          }
+          
+          // No reconnection - update final state
+          const finalState: Partial<GenerationState> = {
+            connectionState: 'disconnected',
+          };
+          
+          if (prev.isGenerating) {
+            finalState.isGenerating = false;
+            if (!wasClean && prev.reconnectAttempts >= RECONNECT_CONFIG.maxAttempts) {
+              finalState.error = 'Connection lost after multiple reconnection attempts';
+            } else if (!wasClean) {
+              finalState.error = prev.error || 'Connection closed unexpectedly';
+            }
+          }
+          
+          return { ...prev, ...finalState };
+        });
+        
+        // Resolve the promise if this was the final close
+        if (resolve && !shouldReconnectRef.current) {
+          resolve();
+        }
+      };
+
+    } catch (err) {
+      setState(prev => ({
+        ...prev,
+        error: err instanceof Error ? err.message : 'Unknown error',
+        isGenerating: false,
+        connectionState: 'disconnected',
+      }));
+      if (reject) {
+        reject(err instanceof Error ? err : new Error('Unknown error'));
+      }
+    }
+  }, [processEvent, getReconnectDelay]);
+
   const startGeneration = useCallback(async (config: AgentConfig) => {
     // Check if already running
     if (state.isGenerating) {
       throw new Error('A generation process is already running. Please wait or cancel it first.');
     }
 
-    // Clear call_id to node mapping for new generation
+    // Clear any pending reconnection
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+
+    // Clear call_id to node mapping and execution ID for new generation
     callIdToNodeMapRef.current = {};
+    currentExecutionIdRef.current = null;
 
     // Reset state
     setState({
@@ -546,74 +925,44 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
       error: null,
       executionId: null,
       notebooks: [],
+      connectionState: 'connecting',
+      reconnectAttempts: 0,
     });
 
-    // Create abort controller
-    abortControllerRef.current = new AbortController();
-
-    try {
-      // Use real agent streaming endpoint (mock=false is default)
-      const response = await fetch('/api/agent/generate/stream', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ config }),
-        signal: abortControllerRef.current.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('No response body');
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        // Parse SSE events from buffer
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (line.startsWith('data:')) {
-            try {
-              const data = JSON.parse(line.slice(5).trim());
-              processEvent(data as StreamingEvent);
-            } catch (e) {
-              console.warn('Failed to parse SSE event:', line, e);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        console.log('Generation cancelled by user');
-      } else {
-        setState(prev => ({
-          ...prev,
-          error: err instanceof Error ? err.message : 'Unknown error',
-        }));
-        throw err;
-      }
-    } finally {
-      setState(prev => ({ ...prev, isGenerating: false }));
-      abortControllerRef.current = null;
-    }
-  }, [state.isGenerating, processEvent]);
+    return new Promise<void>((resolve, reject) => {
+      createWebSocket(config, false, resolve, reject);
+    });
+  }, [state.isGenerating, createWebSocket]);
 
   const stopGeneration = useCallback(async () => {
-    // First, call the backend cancel endpoint to terminate the process
+    // Prevent automatic reconnection
+    shouldReconnectRef.current = false;
+    
+    // Clear any pending reconnection
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    
+    // Send cancel message via WebSocket if connected
+    if (websocketRef.current && websocketRef.current.readyState === WebSocket.OPEN) {
+      try {
+        websocketRef.current.send(JSON.stringify({ type: 'cancel' }));
+        // Wait a moment for the server to acknowledge
+        await new Promise(resolve => setTimeout(resolve, 100));
+      } catch (e) {
+        console.warn('Failed to send cancel message via WebSocket:', e);
+      }
+    }
+    
+    // Close the WebSocket connection
+    if (websocketRef.current) {
+      websocketRef.current.close();
+      websocketRef.current = null;
+    }
+    
+    // Also call the backend cancel endpoint as a fallback
+    // This ensures the agent process is terminated even if WebSocket is disconnected
     try {
       const response = await fetch('/api/agent/cancel', {
         method: 'POST',
@@ -624,18 +973,18 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
       console.warn('Failed to cancel execution on backend:', e);
     }
     
-    // Then abort the frontend connection
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    
     // Update state to reflect cancellation
     setState(prev => ({
       ...prev,
       isGenerating: false,
       error: 'Execution cancelled by user',
+      connectionState: 'disconnected',
+      reconnectAttempts: 0,
     }));
+    
+    // Clear refs
+    currentConfigRef.current = null;
+    currentExecutionIdRef.current = null;
     
     // Clear sessionStorage to prevent showing stale "running" state on refresh
     try {
@@ -644,9 +993,66 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
       console.warn('Failed to clear sessionStorage on cancel:', e);
     }
   }, []);
+  
+  /**
+   * Manually trigger a reconnection attempt.
+   * Useful when the user wants to retry after connection failure.
+   */
+  const reconnect = useCallback(async () => {
+    // Check if we have a config to reconnect with
+    const config = currentConfigRef.current || state.config;
+    if (!config) {
+      throw new Error('No configuration available for reconnection');
+    }
+    
+    // Clear any pending reconnection
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    
+    // Close existing connection if any
+    if (websocketRef.current) {
+      websocketRef.current.close();
+      websocketRef.current = null;
+    }
+    
+    // Reset reconnection attempts and reconnect
+    setState(prev => ({
+      ...prev,
+      isGenerating: true,
+      error: null,
+      connectionState: 'reconnecting',
+      reconnectAttempts: 0,
+    }));
+    
+    return new Promise<void>((resolve, reject) => {
+      createWebSocket(config, true, resolve, reject);
+    });
+  }, [state.config, createWebSocket]);
 
   const clearGeneration = useCallback(() => {
+    // Prevent reconnection
+    shouldReconnectRef.current = false;
+    
+    // Clear any pending reconnection
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    
+    // Close any existing connection
+    if (websocketRef.current) {
+      websocketRef.current.close();
+      websocketRef.current = null;
+    }
+    
+    // Clear refs
+    currentConfigRef.current = null;
+    currentExecutionIdRef.current = null;
+    
     setState(DEFAULT_STATE);
+    
     // Also clear from sessionStorage
     try {
       sessionStorage.removeItem(SESSION_STORAGE_KEY);
@@ -666,6 +1072,7 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
     stopGeneration,
     clearGeneration,
     getNodeLogs,
+    reconnect,
   };
 
   return (

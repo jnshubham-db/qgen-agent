@@ -362,16 +362,6 @@ export function ConfigForm({ initialConfig = DEFAULT_CONFIG, onSubmit, isGenerat
             </div>
             
             <div>
-              <Label htmlFor="output_local">Local Output Directory</Label>
-              <Input
-                id="output_local"
-                value={config.output_dir_local}
-                onChange={(e) => setConfig(prev => ({ ...prev, output_dir_local: e.target.value }))}
-                placeholder="./output"
-              />
-            </div>
-            
-            <div>
               <Label htmlFor="output_databricks">Databricks Workspace Output</Label>
               <Input
                 id="output_databricks"
