@@ -782,8 +782,9 @@ def export_sql(state: AgentState) -> dict:
         for_validation=False,
     )
     
-    # Generate section metadata CSV
+    # Generate section metadata CSV and rubric JSON
     section_metadata = exporter.create_section_metadata_csv(sql_output)
+    section_rubric = exporter.create_section_rubric_json(sql_output)
     
     log_info(f"📓 SQL: Exported {len(notebooks)} notebooks")
     for nb in notebooks:
@@ -799,6 +800,7 @@ def export_sql(state: AgentState) -> dict:
             **sql_state,
             "completed": True,
             "section_metadata": section_metadata,
+            "section_rubric": section_rubric,
         },
         "messages": messages,
     }
@@ -1167,8 +1169,9 @@ def export_python(state: AgentState) -> dict:
         for_validation=False,
     )
     
-    # Generate section metadata CSV
+    # Generate section metadata CSV and rubric JSON
     section_metadata = exporter.create_section_metadata_csv(python_output)
+    section_rubric = exporter.create_section_rubric_json(python_output)
     
     log_info(f"📓 Python: Exported {len(notebooks)} notebooks")
     for nb in notebooks:
@@ -1184,6 +1187,7 @@ def export_python(state: AgentState) -> dict:
             **python_state,
             "completed": True,
             "section_metadata": section_metadata,
+            "section_rubric": section_rubric,
         },
         "messages": messages,
     }
@@ -1554,8 +1558,9 @@ def export_spark(state: AgentState) -> dict:
         for_validation=False,
     )
     
-    # Generate section metadata CSV
+    # Generate section metadata CSV and rubric JSON
     section_metadata = exporter.create_section_metadata_csv(spark_output)
+    section_rubric = exporter.create_section_rubric_json(spark_output)
     
     log_info(f"📓 Spark: Exported {len(notebooks)} notebooks")
     for nb in notebooks:
@@ -1571,6 +1576,7 @@ def export_spark(state: AgentState) -> dict:
             **spark_state,
             "completed": True,
             "section_metadata": section_metadata,
+            "section_rubric": section_rubric,
         },
         "messages": messages,
     }
@@ -1612,12 +1618,19 @@ def consolidate(state: AgentState) -> dict:
         if part:
             lines = part.strip().split("\n")
             if i == 0:
-                # Include header from first section
                 combined_metadata = "\n".join(lines)
             else:
-                # Skip header for subsequent sections
                 if len(lines) > 1:
                     combined_metadata += "\n" + "\n".join(lines[1:])
+
+    # Merge section rubric JSONs into combined rubric
+    import json as _json
+    combined_rubric: dict = {}
+    for section_name, state_key in [("SQL", "sql"), ("Python", "python"), ("Spark", "spark")]:
+        section_rubric = state[state_key].get("section_rubric")
+        if isinstance(section_rubric, dict) and section_rubric:
+            combined_rubric[section_name] = section_rubric
+    rubric_json = _json.dumps(combined_rubric, indent=4) if combined_rubric else ""
     
     # Emit section complete events - include whether fix was applied
     sql_retry_count = state["sql"]["retry_count"]
@@ -1656,12 +1669,15 @@ def consolidate(state: AgentState) -> dict:
     log_info(f"📓 Total notebooks generated: {total_notebooks}")
     if combined_metadata:
         log_info("📊 Combined questions_metadata.csv")
+    if rubric_json:
+        log_info("📋 Combined rubric.json")
     
     emitter.emit_node_end("consolidate", success=success)
 
     return {
         "success": success,
         "metadata_csv": combined_metadata,
+        "rubric_json": rubric_json,
         "completed_sections": ["sql", "python", "spark"],
         "messages": messages,
     }
@@ -1928,6 +1944,7 @@ def run_sql_branch(state: AgentState) -> dict:
         
         section_metadata = exporter.create_section_metadata_csv(sql_output)
         sql_state["section_metadata"] = section_metadata
+        sql_state["section_rubric"] = exporter.create_section_rubric_json(sql_output)
         
         log_info(f"📓 SQL: Exported {len(notebooks)} notebooks")
         log_step("SQL Export", section="SQL", status="completed")
@@ -2158,6 +2175,7 @@ def run_python_branch(state: AgentState) -> dict:
         
         section_metadata = exporter.create_section_metadata_csv(python_output)
         python_state["section_metadata"] = section_metadata
+        python_state["section_rubric"] = exporter.create_section_rubric_json(python_output)
         
         log_info(f"📓 Python: Exported {len(notebooks)} notebooks")
         log_step("Python Export", section="Python", status="completed")
@@ -2389,6 +2407,7 @@ def run_spark_branch(state: AgentState) -> dict:
         
         section_metadata = exporter.create_section_metadata_csv(spark_output)
         spark_state["section_metadata"] = section_metadata
+        spark_state["section_rubric"] = exporter.create_section_rubric_json(spark_output)
         
         log_info(f"📓 Spark: Exported {len(notebooks)} notebooks")
         log_step("Spark Export", section="Spark", status="completed")

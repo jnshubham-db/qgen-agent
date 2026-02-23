@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates a highly uneven skill profile, achieving a perfect score on Spark optimization (150/150) but near-zero on both SQL (30/100) and Python (0/100). Multiple answers across SQL and Python were marked 'Answer removed intentionally,' suggesting an incomplete or partial submission rather than a lack of knowledge. With an aggregate score of approximately 51%, the candidate shows strong Spark expertise but cannot be considered ready for a role requiring well-rounded data engineering skills without further evidence of SQL and Python proficiency.",
+    "Pros/Strengths": "Exceptional Spark/PySpark performance, correctly implementing all six optimizations including UDF elimination, explicit schema definition, deduplication, partition management, and efficient columnar output format. The Spark code was well-structured with clear comments and even included defensive coding patterns like try/except for environment compatibility. This demonstrates deep understanding of distributed computing performance principles.",
+    "Cons/Weaknesses": "SQL and Python sections were essentially unanswered \u2014 no demonstration of JOIN operations, window functions, dictionary comprehensions, list manipulation, or sorting/filtering algorithms. The single attempted SQL question contained a syntax error preventing execution, and all Python problems were left blank with only boilerplate code. The pattern of 'Answer removed intentionally' comments across both sections raises concerns about submission completeness and makes it impossible to assess foundational programming and querying skills."
+  },
+  "finalScore": 49.0,
+  "sectionResults": {
+    "SQL": 30.0,
+    "Spark": 100.0,
+    "Python": 0.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of filters and Joins to find denylisted users - no partial credit needed.",
+        "Comments": "The candidate's answer contains invalid syntax (Python-style code mixed with SQL comments) and is essentially a non-answer. The comment 'Answer removed intentionally' confirms no valid solution was provided."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of window function(s) to find latest 2 bookings by user_id - no partial credit needed.",
+        "Comments": "No SQL code was provided. The cell only contains a comment stating 'Answer removed intentionally (wrong-3)'. No window function or any other approach was attempted."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Usage of Grouping and subqueries/CTE to find rate of bookings cancelled (Booking cancelled per day) with non denylisted records. Deduct if more than 2 subqueries are used.",
+        "Comments": "The approach is logically correct: uses GROUP BY booking_date, two subqueries to filter out denylisted users and hotels, and calculates cancellation rate as SUM of non-completed / COUNT. However, there is a critical syntax error ('SELEC' instead of 'SELECT') that would prevent execution. The logic and structure demonstrate understanding of the problem. Deducting 10 points for the syntax error. No deduction for subquery count (exactly 2 used)."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove UDF; use built-in functions",
+        "Comments": "Candidate correctly replaced the Python UDF with built-in Spark SQL expressions using F.expr with substring, trim, and regexp_replace. This avoids the serialization overhead of Python UDFs."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Provide schema while reading CSV",
+        "Comments": "Candidate defined an explicit StructType schema with appropriate data types (DateType, StringType, IntegerType) and used .schema() instead of inferSchema, eliminating the extra Spark job for schema inference."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Add dropDuplicates on state column in states_df",
+        "Comments": "Candidate applied dropDuplicates(['id']) on states_df to remove duplicate rows. The 'id' column is derived from state_shortcut and county, which effectively deduplicates the state/county combinations."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove/Fix repartition",
+        "Comments": "Candidate used repartition with spark.sparkContext.defaultParallelism for optimal parallelism, with a try/except fallback to handle environments where this is unavailable. Demonstrates understanding of partition management."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Partition by state_shortcut",
+        "Comments": "Candidate correctly uses .partitionBy('state_shortcut') in the write operation to partition the output data by state_shortcut on disk."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Write to Delta/Parquet format",
+        "Comments": "Candidate writes the final DataFrame in Parquet format using .parquet(finalPath), which is an efficient columnar storage format as required."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Dictionary: True if value > threshold, else False \u2014 minimal time complexity.",
+        "Comments": "The candidate initialized an empty dictionary but wrote no code to populate it. The output is an empty dict `{}`, which is incorrect. Also contains a syntax error (`this_is_invalid =`). All-or-nothing: 0 points."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Rotate list right by 2 positions.",
+        "Comments": "The candidate initialized an empty list but wrote no rotation logic. The output is `[]`, which is incorrect. All-or-nothing: 0 points."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Return a filtered and sorted list of 3-element sublists. Partial: Sort (30), Filter (10), Expected output (10), O(n^2) penalty (-10).",
+        "Comments": "No code was written. The original unfiltered, unsorted list is printed. No filtering (0/10), no sorting (0/30), incorrect output (0/10). 0 points total."
+      }
+    ]
+  }
+}

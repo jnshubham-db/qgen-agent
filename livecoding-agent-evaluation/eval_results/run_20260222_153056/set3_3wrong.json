@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate scored approximately 30% overall (SQL: 42/100, Python: 30/100, Spark: 20/100), demonstrating significant gaps across all technical areas. Six of nine questions were left unanswered, suggesting severe time management issues or fundamental knowledge gaps. While the few attempted answers show flashes of competence, the candidate is not ready for the role at this time.",
+    "Pros/Strengths": "When solutions were provided, the candidate showed genuine technical understanding: an efficient O(n) set-based pair-finding algorithm in Python earned full marks, SQL answers demonstrated knowledge of CTEs, window functions, and NULL handling patterns, and the Spark optimization correctly decomposed OR-based joins into equi-joins with broadcast hints. These indicate a foundation of algorithmic and data engineering knowledge that could be developed further.",
+    "Cons/Weaknesses": "The most critical issue is that 6 out of 9 questions were completely unanswered, accounting for roughly 70% of available points lost to non-attempts alone. Even among attempted answers, execution-blocking errors were common\u2014a SQL syntax typo ('SELEC'), an invalid column alias reference, and missing required output columns\u2014indicating insufficient attention to detail and lack of solution validation. Spark fundamentals appear weakest, with no demonstration of UDF optimization knowledge or schema definition skills."
+  },
+  "finalScore": 30.0,
+  "sectionResults": {
+    "SQL": 42.0,
+    "Spark": 20.0,
+    "Python": 30.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Department average and filters. Correct department average calculation (15pts), Filter salary > dept avg AND hire_date < 2023 (15pts)",
+        "Comments": "No answer provided. The question is marked as 'Answer removed intentionally (wrong-1)' with no code cells containing a solution."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Correct counts per tier handling NULLs (15pts), Correct ratio returns/orders (10pts), All 4 required columns (5pts)",
+        "Comments": "The logic is correct: separate CTEs for order counts and return counts, LEFT JOIN to handle tiers with no returns, COALESCE for NULL handling, and correct ratio calculation. All 4 required columns are present. However, there is a critical syntax error ('SELEC' instead of 'SELECT') that would prevent execution. Deducting 10 points for the syntax error that makes the query non-functional, but awarding credit for the correct logical approach."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 22.0,
+        "gradingCriteria": "Total spending per customer and rank within tier (15pts), Tier average & difference from average (20pts), All 5 required columns (5pts)",
+        "Comments": "Solution 2 demonstrates correct logic: SUM(amount) grouped by tier/customer_id for total spending, RANK() window function for tier ranking, and AVG(SUM(amount)) OVER for tier average. However, 'sum(amount) - the_avg' references a column alias defined in the same SELECT clause, which is invalid in Spark SQL and would cause an error. Awarding 15/15 for spending+rank logic, 7/20 for tier average (correct window function but broken difference calculation due to alias reference), and 0/5 for column naming (none of the 5 required column names match: missing total_spent, tier_rank, diff_from_tier_avg, etc.)."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Identify UDF serialization and inefficient DF creation (10 pts); Use native Spark functions (15 pts)",
+        "Comments": "No answer provided. The cell contains only 'Answer removed intentionally (wrong-1)' with no code."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain schema inference overhead (10 pts); Define explicit nested StructType/ArrayType (10 pts); Apply schema before read (5 pts)",
+        "Comments": "No valid answer provided. The markdown cell contains 'Intentionally broken answer (wrong-2)' with invalid syntax, and the setup cell has 'Answer removed intentionally (wrong-3)'. No schema definition or explanation was given."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Explain cartesian product & impact (20 pts); Optimization implementation (20 pts); Same logical output as original (10 pts)",
+        "Comments": "No written explanation of why BNLJ is a performance bottleneck (0/20 for explanation). The implementation correctly splits the OR-condition into two equi-joins with broadcast hints, which is the right approach (15/20 for implementation \u2014 the left_anti logic has subtle correctness issues). The logical output approximation is reasonable but not guaranteed equivalent to the original OR-based join (5/10 for logical equivalence)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Parse 'key=value' strings to list of dicts. Requires string parsing logic (15), dictionary creation (12), and correct return structure (3).",
+        "Comments": "No function definition for parse_key_value_logs is provided anywhere in the notebook. The candidate only calls the function without implementing it. 0 points awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Find all pairs that sum to target (unique, sorted). Pair-finding logic (15), unique pairs (10), sorted ascending tuples (5).",
+        "Comments": "Excellent solution using a set-based approach. The function correctly finds complement pairs via 'target - n in seen' (15 pts), uses a set of tuples to ensure uniqueness (10 pts), and sorts each pair with tuple(sorted(...)) (5 pts). Full marks."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Balanced parentheses validation. Track opening/closing (20), handle early closing (15), final validation (5).",
+        "Comments": "No solution provided. The markdown states 'Answer removed intentionally (wrong-3)' and there are no code cells following this question. 0 points awarded."
+      }
+    ]
+  }
+}

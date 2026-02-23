@@ -1,0 +1,53 @@
+{
+  "iteration": 1,
+  "timestamp": "2026-02-22T14:48:02.261637",
+  "sets": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "variants": [
+    "fullcorrect",
+    "1wrong",
+    "2wrong",
+    "3wrong",
+    "4wrong",
+    "5wrong"
+  ],
+  "total_evaluations": 30,
+  "successful": 29,
+  "failed": 1,
+  "scores": {
+    "set1_fullcorrect": 76.0,
+    "set1_1wrong": 75.0,
+    "set1_2wrong": 67.0,
+    "set1_3wrong": 52.0,
+    "set1_4wrong": 49.0,
+    "set1_5wrong": 51.0,
+    "set2_fullcorrect": 100.0,
+    "set2_1wrong": 82.0,
+    "set2_2wrong": 73.0,
+    "set2_3wrong": 73.0,
+    "set2_4wrong": 67.0,
+    "set2_5wrong": 67.0,
+    "set3_fullcorrect": 85.0,
+    "set3_1wrong": 58.0,
+    "set3_2wrong": 54.0,
+    "set3_3wrong": 34.0,
+    "set3_4wrong": 33.0,
+    "set3_5wrong": 12.0,
+    "set4_1wrong": 79.0,
+    "set4_2wrong": 67.0,
+    "set4_3wrong": 42.0,
+    "set4_4wrong": 42.0,
+    "set4_5wrong": 48.0,
+    "set5_fullcorrect": 100.0,
+    "set5_1wrong": 82.0,
+    "set5_2wrong": 64.0,
+    "set5_3wrong": 40.0,
+    "set5_4wrong": 49.0,
+    "set5_5wrong": 49.0
+  }
+}

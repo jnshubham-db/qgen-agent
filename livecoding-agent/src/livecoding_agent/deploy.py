@@ -6,9 +6,12 @@ Handles deploying the LiveCoding Agent as a Databricks App, including:
 - Managing app deployments
 
 The deployment uses the same workspace path structure as validation and output:
-- {workspace_base_path}/app/     <- App deployment files (whls, app.yml, requirements.txt)
-- {workspace_base_path}/code/    <- Generated notebooks
-- {workspace_base_path}/validation/ <- Validation notebooks
+- {workspace_base_path}/app/              <- App deployment files (whls, app.yml, requirements.txt)
+- {workspace_base_path}/code/             <- Generated notebooks
+- {workspace_base_path}/validation/       <- Validation notebooks
+- {workspace_base_path}/eval/results/     <- Evaluation results
+- {workspace_base_path}/eval/imported_dbc/<- Imported DBC archives
+- {workspace_base_path}/eval/rubric_sets/ <- Rubric set JSON files
 
 Usage:
     from .deploy import deploy_databricks_app
@@ -61,13 +64,15 @@ DEFAULT_SERVING_ENDPOINT = "databricks-claude-opus-4-5"
 PACKAGE_NAMES = [
     "livecoding-agent",      # Core agent library
     "livecoding-agent-app",  # FastAPI app
+    "evaluation-agent",      # Evaluation agent library
 ]
 
 # App.yml template for Databricks Apps
 # Note: env section is added dynamically by create_app_yml()
 # Using single worker to avoid WebSocket connection issues with multiprocessing across workers
 # Also setting timeout-keep-alive to a high value for long-running WebSocket connections
-APP_YML_COMMAND = '["uvicorn", "livecoding_agent_app.backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "300"]'
+# APP_YML_COMMAND = '["uvicorn", "livecoding_agent_app.backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "300"]'
+APP_YML_COMMAND = '["uvicorn", "livecoding_agent_app.backend.app:app"]'
 
 
 # =============================================================================
@@ -140,6 +145,7 @@ def find_local_whl_files(search_paths: Optional[list[Path]] = None) -> list[Path
         # Also check subproject dist folders
         Path.cwd() / "livecoding-agent" / "dist",
         Path.cwd() / "livecoding-agent-app" / "dist",
+        Path.cwd() / "livecoding-agent-evaluation" / "dist",
     ]
     
     if search_paths:

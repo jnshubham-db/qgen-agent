@@ -170,6 +170,7 @@ class EventEmitter:
         notebooks: list[str],
         workspace_folder_url: Optional[str] = None,
         sections_fixed: Optional[list[str]] = None,
+        **extra,
     ) -> AgentEvent:
         """Emit workflow end event.
         
@@ -178,6 +179,7 @@ class EventEmitter:
             notebooks: List of generated notebook filenames
             workspace_folder_url: URL to the workspace folder containing notebooks
             sections_fixed: List of section names that were fixed after initial failure
+            **extra: Additional metadata to include in the event
         """
         if success and sections_fixed:
             content = f"Workflow completed successfully (fixed: {', '.join(sections_fixed)})"
@@ -193,6 +195,7 @@ class EventEmitter:
             notebooks=notebooks,
             workspace_folder_url=workspace_folder_url,
             sections_fixed=sections_fixed or [],
+            **extra,
         )
     
     def emit_workflow_error(self, error: str) -> AgentEvent:

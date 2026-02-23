@@ -1,0 +1,54 @@
+-- Databricks notebook source
+-- MAGIC %md 
+-- MAGIC
+-- MAGIC # Databricks Coding Challenge - SQL
+-- MAGIC ##### Note: All questions should be done using SQL language
+
+-- COMMAND ----------
+
+-- MAGIC %md 
+-- MAGIC
+-- MAGIC ### Part A: Understanding the data set 
+-- MAGIC
+-- MAGIC Use the **`nyctaxi` trips** dataset (available as `samples.nyctaxi.trips`) for these three SQL practice questions. Each question increases in complexity and can be run in Databricks SQL.
+-- MAGIC
+-- MAGIC **Dataset info:**
+-- MAGIC
+-- MAGIC - **Table**: `samples.nyctaxi.trips`  
+-- MAGIC
+-- MAGIC | Column                | Type      | Description                                  |
+-- MAGIC |-----------------------|-----------|----------------------------------------------|
+-- MAGIC | `tpep_pickup_datetime`  | timestamp | Trip pickup timestamp                         |
+-- MAGIC | `tpep_dropoff_datetime` | timestamp | Trip dropoff timestamp                        |
+-- MAGIC | `trip_distance`         | double    | Distance of the trip (in miles)              |
+-- MAGIC | `fare_amount`           | double    | Total fare charged for the trip              |
+-- MAGIC | `pickup_zip`            | integer   | ZIP code of the pickup location              |
+-- MAGIC | `dropoff_zip`           | integer   | ZIP code of the dropoff location             |
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC
+-- MAGIC ### Question 1 (30 points):
+-- MAGIC
+-- MAGIC Using the `samples.nyctaxi.trips` table, write a SQL query to find the average fare amount for each `pickup_zip`.
+-- MAGIC Return two columns: `pickup_zip` and `avg_fare_amount`, ordered by `avg_fare_amount` in descending order.
+
+-- Intentionally broken answer (wrong-4)
+# Answer removed intentionally (wrong-1)
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ### Question 2 (30 points): 
+-- MAGIC For each trip in the `samples.nyctaxi.trips` dataset, display the pickup **date** (from `tpep_pickup_datetime`), the trip distance, and the distance rank for that day, where rank **1** represents the longest trip on that date.
+
+# Answer removed intentionally (wrong-5)
+-- COMMAND ----------
+
+-- MAGIC %md 
+-- MAGIC
+-- MAGIC ### Question 3 (40 points)
+-- MAGIC Find all trips whose trip distance is greater than the **average trip distance for their pickup day**
+-- MAGIC
+
+# Answer removed intentionally (wrong-3)

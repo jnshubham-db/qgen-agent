@@ -1,0 +1,112 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates consistent but incomplete technical proficiency across SQL, Python, and Spark, scoring approximately 70% in each section. Core syntax and fundamental concepts are generally well-handled when attempted, but multiple unanswered questions and gaps in deeper conceptual understanding (NULL handling, partition sizing, data skew theory) prevent a stronger showing. The candidate would benefit from more thorough preparation before being considered ready for a data engineering role.",
+    "Pros/Strengths": "Strong foundational skills are evident in correct LEFT JOIN usage with aggregate functions, clean Pythonic dictionary comprehensions, and a well-implemented salting pattern with proper use of when(), concat_ws(), and rand(). Code is consistently clean, readable, and well-structured across all sections. The candidate correctly identified broadcast join opportunities and skewed columns, showing practical Spark optimization awareness.",
+    "Cons/Weaknesses": "A recurring pattern of unanswered questions (SQL Q1 and Python Q2 factorial/lambda) cost 50 combined points and raises concerns about completeness under assessment conditions. Critical conceptual gaps emerged in Spark with repartition(1) destroying parallelism, a missing required explanation of data skew, and in SQL with improper NULL ordering in DENSE_RANK. These issues suggest the candidate can follow patterns but struggles with edge cases and the deeper reasoning behind optimization techniques."
+  },
+  "finalScore": 76.0,
+  "sectionResults": {
+    "SQL": 70.0,
+    "Spark": 83.35,
+    "Python": 70.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Teacher-student LEFT JOIN with NULLs for teachers without students \u2014 no partial marking.",
+        "Comments": "No answer provided. The markdown states 'Answer removed intentionally (wrong-1)' and no code cell exists between Question 1 and Question 2."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Totals and min/max/avg per teacher+subject; correct ORDER BY; NULLs when no students.",
+        "Comments": "Correct LEFT JOIN, proper GROUP BY on teacher_id, name, subject_name. Aggregate functions COUNT, AVG, MAX, MIN are correctly applied to student columns. ORDER BY total_students DESC, teacher_id ASC produces the same result as the expected output given the data distribution. COUNT(s.student_id) correctly returns 0 for teachers with no students, and AVG/MAX/MIN correctly return NULL."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Average mark per teacher; rank teachers by average.",
+        "Comments": "The query correctly uses LEFT JOIN, GROUP BY, AVG, and DENSE_RANK(). However, in Spark SQL, DESC ordering places NULLs first by default, so teachers with no students (NULL avg_mark) would be ranked 1 instead of last (rank 8) as shown in the expected output. The candidate should have used 'ORDER BY AVG(s.mark) DESC NULLS LAST' to match the expected output. Core approach and logic are correct, but the NULL ordering issue produces incorrect ranking."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Remove additional broadcast during repartition",
+        "Comments": "In the Solution cell, the candidate correctly removed the broadcast wrapper around the repartitioned DataFrame. The repartition is done separately without broadcast."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Add repartition separately; choose correct number",
+        "Comments": "The candidate added repartition separately, but chose repartition(1) which eliminates all parallelism and is an incorrect/harmful partition count. This defeats the purpose of distributed processing."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast correct dataframe",
+        "Comments": "The candidate correctly broadcasts city_df (the small reference table) in the final join: broadcast(city_df)."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain skew; when salting helps",
+        "Comments": "No written explanation was provided about data skew or when salting is an appropriate solution. The rubric explicitly requires this explanation."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Identify correct salting column",
+        "Comments": "The candidate correctly identified 'lcd' as the skewed column and 'yellow' as the skewed value based on the count distribution."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Use salt factor with rand() e.g., floor(rand() * salt_factor)",
+        "Comments": "Correctly implemented salt_factor = 2 with floor(rand() * salt_factor) pattern."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Apply salting formula to right rows using when()",
+        "Comments": "Correctly used when() with isin() to apply salting only to skewed rows ('yellow'), with otherwise() preserving non-skewed values."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Numbers divisible by 7 and not multiple of 5 in [2000, 3200] \u2014 comma-separated.",
+        "Comments": "Correct range, correct divisibility conditions, and output is comma-separated. The trailing comma from `end=','` is a very minor formatting issue but the logic and output are essentially correct."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Correct factorial computation (20 pts) + lambda function bonus (10 pts).",
+        "Comments": "No answer provided. The notebook explicitly states 'Answer removed intentionally (wrong-1)'. No code cells with a factorial solution exist between Question 2 and Question 3."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Dictionary of squares 1..n via loop (15 pts) and via dict comprehension (25 pts).",
+        "Comments": "Part (a): Correct loop-based solution building the dictionary with `ans[i] = i * i`. Part (b): Correct dictionary comprehension `{i: i * i for i in range(1, n + 1)}`. Both produce the expected output."
+      }
+    ]
+  }
+}

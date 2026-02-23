@@ -1,6 +1,6 @@
 # LiveCoding Agent
 
-AI-powered interview notebook generator for Databricks. Automatically creates SQL, Python, and Spark interview notebooks with questions, solutions, and validation.
+AI-powered interview notebook generator and evaluator for Databricks. Automatically creates SQL, Python, and Spark interview notebooks with questions, solutions, and validation — then evaluates candidate submissions against rubrics.
 
 ## What It Does
 
@@ -8,60 +8,141 @@ AI-powered interview notebook generator for Databricks. Automatically creates SQ
 - **Creates Datasets**: Generates realistic datasets based on your domain description
 - **Validates Code**: Runs all generated code on Databricks to ensure correctness
 - **Exports Notebooks**: Produces Databricks-compatible Python source notebooks
-- **Web UI**: Modern React interface for easy generation
+- **Evaluates Submissions**: Scores candidate notebooks against rubric criteria with LLM-powered judging
+- **Web UI**: Modern React interface with real-time workflow visualization
 - **Databricks Apps**: Deploy as a managed app for team-wide access
 
 ## Project Structure
 
 ```
 LiveCodingAgent/
-├── livecoding-agent/        # Core agent library (CLI + generation logic)
-│   ├── DSPy modules         # LLM orchestration
-│   ├── LangGraph workflow   # Multi-step generation pipeline
-│   └── CLI commands         # livecoding configure, generate, etc.
+├── livecoding-agent/             # Core Q-gen agent (CLI + generation logic)
+│   ├── DSPy modules              # LLM orchestration
+│   ├── LangGraph workflow        # Multi-step generation pipeline
+│   └── CLI commands              # livecoding configure, generate, etc.
 │
-├── livecoding-agent-app/    # Full-stack web application
-│   ├── FastAPI backend      # REST API with SSE streaming
-│   └── React frontend       # UI with workflow visualization
+├── livecoding-agent-evaluation/  # Evaluation agent (notebook scoring)
+│   ├── LangGraph workflow        # Parallel section evaluation
+│   └── Rubric-based judging      # Structured grading with retries
 │
-└── .github/workflows/       # CI/CD for building releases
+├── livecoding-agent-app/         # Full-stack web application
+│   ├── FastAPI backend           # REST API + WebSocket streaming
+│   └── React frontend            # UI with workflow graphs, history, PDF export
+│
+├── build.sh                      # Full build script (all packages + configure)
+└── pyproject.toml                # uv workspace root
 ```
 
-## Quick Start
+## Prerequisites
 
-### Install from Release
+- **Python** >= 3.11
+- **[uv](https://docs.astral.sh/uv/)** — Python package manager
+- **Node.js** >= 18 and **npm** (or **bun**) — for the frontend
+- **Databricks CLI** profile configured (or `DATABRICKS_HOST` / `DATABRICKS_TOKEN` env vars)
 
-```bash
-# 1. Download both whl files from GitHub release
-# 2. Install both packages
-pip install livecoding_agent-*.whl livecoding_agent_app-*.whl
+## Local Development
 
-# 3. Run the interactive setup wizard
-livecoding configure
-```
-
-### Development Setup
+### 1. Clone and install dependencies
 
 ```bash
-# Install uv
+git clone <repo-url> && cd LiveCodingAgent
+
+# Install uv if you don't have it
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Sync dependencies
+# Sync all Python workspace packages
 uv sync
 
-# Run CLI
-uv run livecoding --help
+# Install frontend dependencies
+cd livecoding-agent-app && npm install && cd ..
 ```
 
-### Building from Source
+### 2. Run the app locally (two terminals)
+
+**Terminal 1 — Backend (FastAPI with hot reload):**
 
 ```bash
-# From root directory, build both packages to dist/
-uv build --wheel -o dist livecoding-agent
-uv build --wheel -o dist livecoding-agent-app
+uv run --package livecoding-agent-app uvicorn livecoding_agent_app.backend.app:app --reload --port 8000
+```
 
-# Install from local builds
-pip install dist/livecoding_agent-*.whl dist/livecoding_agent_app-*.whl
+**Terminal 2 — Frontend (Vite dev server):**
+
+```bash
+cd livecoding-agent-app && npm run dev
+```
+
+The frontend runs on `http://localhost:5173` and proxies API calls to the backend on port 8000.
+
+### 3. Run the CLI directly
+
+```bash
+# Show available commands
+uv run --package livecoding-agent livecoding --help
+
+# Test Databricks connection
+uv run --package livecoding-agent livecoding test
+
+# Configure workspace (creates folders, deploys app)
+uv run --package livecoding-agent livecoding configure
+
+# Generate notebooks via CLI
+uv run --package livecoding-agent livecoding generate --domain ecommerce
+```
+
+### 4. Build the frontend (production bundle)
+
+```bash
+cd livecoding-agent-app && npm run build
+```
+
+This outputs the built assets to `src/livecoding_agent_app/__dist__/`, which the FastAPI backend serves in production.
+
+## Building from Source
+
+### Full build (all packages)
+
+```bash
+./build.sh
+```
+
+This runs all 5 steps: build `livecoding-agent` whl, build `evaluation-agent` whl, build frontend, build `livecoding-agent-app` whl, and run `livecoding configure`.
+
+### Build individual packages
+
+```bash
+# Q-gen agent
+cd livecoding-agent && uv build
+
+# Evaluation agent
+cd livecoding-agent-evaluation && uv build
+
+# Frontend + App (build frontend first, then package)
+cd livecoding-agent-app && npm run build && uv build
+```
+
+### Install from local builds
+
+```bash
+pip install livecoding-agent/dist/livecoding_agent-*.whl \
+            livecoding-agent-evaluation/dist/evaluation_agent-*.whl \
+            livecoding-agent-app/dist/livecoding_agent_app-*.whl
+```
+
+## Configuration
+
+Create a `.env` file at the root:
+
+```bash
+DATABRICKS_CONFIG_PROFILE=your-profile
+DATABRICKS_LLM_ENDPOINT=databricks-meta-llama-3-3-70b-instruct
+```
+
+Or set environment variables directly:
+
+```bash
+export DATABRICKS_HOST=https://your-workspace.databricks.com
+export DATABRICKS_TOKEN=dapi...
+export DATABRICKS_LLM_ENDPOINT=databricks-meta-llama-3-3-70b-instruct
 ```
 
 ## CLI Commands
@@ -76,23 +157,15 @@ pip install dist/livecoding_agent-*.whl dist/livecoding_agent_app-*.whl
 | `livecoding app status` | Check app status |
 | `livecoding app start/stop` | Start or stop the app |
 
-## Configuration
-
-Create a `.env` file:
-
-```bash
-DATABRICKS_CONFIG_PROFILE=your-profile
-DATABRICKS_LLM_ENDPOINT=databricks-meta-llama-3-3-70b-instruct
-```
-
 ## Output
 
 ```
 output/
-├── 00_Dataset_Setup.py      # Dataset creation
-├── 01_SQL.py                # SQL questions
-├── 02_Python.py             # Python questions
-├── 03_Spark.py              # Spark optimization
+├── 00_Dataset_Setup.py         # Dataset creation
+├── 01_SQL.py                   # SQL questions
+├── 02_Python.py                # Python questions
+├── 03_Spark.py                 # Spark optimization
+├── ecommerce_rubric.json       # Grading rubric
 └── Solutions/
     ├── 01_SQL_Solution.py
     ├── 02_Python_Solution.py
@@ -101,5 +174,6 @@ output/
 
 ## Documentation
 
-- [livecoding-agent/README.md](livecoding-agent/README.md) - Core library details
-- [livecoding-agent-app/README.md](livecoding-agent-app/README.md) - Web app details
+- [livecoding-agent/README.md](livecoding-agent/README.md) — Core Q-gen agent details
+- [livecoding-agent-app/README.md](livecoding-agent-app/README.md) — Web app details
+- [livecoding-agent-evaluation/README.md](livecoding-agent-evaluation/README.md) — Evaluation agent details

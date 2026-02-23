@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate shows a dramatic split in performance: a perfect score on Spark optimization (120/120) contrasts sharply with near-zero scores on SQL (0/100) and Python (30/100), where most questions were left unanswered. While the Spark work demonstrates genuine expertise in distributed data processing, the incomplete SQL and Python submissions make it impossible to fully assess foundational programming abilities. The candidate may be strong in applied Spark engineering but needs to demonstrate basic SQL and Python competency before being considered ready for a well-rounded data engineering role.",
+    "Pros/Strengths": "Exceptional Spark knowledge \u2014 the candidate correctly implemented all six optimization criteria including filter pushdown, column pruning, UDF-free filtering, and selective Delta partition overwrite with replaceWhere, producing clean and well-commented code. Where answers were provided in other sections, quality was solid: correct RANK() window function logic in SQL and an idiomatic Python list comprehension for list flattening. The Spark solution shows real-world experience with production-grade patterns like operation ordering (read \u2192 select \u2192 filter \u2192 transform \u2192 aggregate \u2192 write).",
+    "Cons/Weaknesses": "Four out of six SQL and Python questions were completely unanswered, leaving 70% of non-Spark points unearned and making it impossible to assess core programming and querying skills. The single SQL attempt contained a critical syntax error ('SELEC' instead of 'SELECT') that would prevent execution, raising concerns about attention to detail. The candidate did not demonstrate ability to write Python functions, work with dictionaries, handle edge cases, or write fundamental SQL aggregations and subqueries."
+  },
+  "finalScore": 49.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 100.0,
+    "Python": 30.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips). All-or-nothing.",
+        "Comments": "No SQL code was provided. The notebook shows 'Answer removed intentionally' with no query."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed). All-or-nothing.",
+        "Comments": "The query logic is correct \u2014 uses RANK() OVER (PARTITION BY TO_DATE(tpep_pickup_datetime) ORDER BY trip_distance DESC) and selects the right columns. However, there is a critical syntax error: 'SELEC' instead of 'SELECT', which would prevent the query from executing. Since the rubric has no partial marking, 0 points awarded."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day. Partial credit if subquery is correct.",
+        "Comments": "No SQL code was provided. The notebook shows 'Answer removed intentionally' with no query."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) which is a DataFrame API filter enabling predicate pushdown."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate uses .select('pickup_zip', 'tpep_pickup_datetime', 'fare_amount', 'trip_distance') to select only required columns, demonstrating proper column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "The entire solution uses DataFrame API operations (groupBy, agg, etc.) with no collect(), toPandas(), or Python loops."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filtering uses built-in Spark expressions: F.col('trip_distance') > 0 and F.col('fare_amount') >= 0. No UDFs used."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate avoids arbitrary large repartition (commented out repartition with explanation), uses partitionBy('pickup_date') in the write which is reasonable. Explanation in code comments about avoiding extreme repartition values."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Correctly uses replaceWhere option with Delta format to selectively overwrite only 2016 data: .option('replaceWhere', \"pickup_date >= '2016-01-01' AND pickup_date < '2017-01-01'\")."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "No valid function definition provided. The cell contains only a syntax error (`this_is_invalid =`) and a comment stating the answer was removed intentionally."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "The candidate correctly wrote `flattened = [item for sublist in list_of_lists for item in sublist]`, which is a proper one-liner list comprehension that flattens the nested list and produces the expected output [1, 2, 3, 4, 5]. The additional syntax error line appears to be an artifact but the core solution is correct."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}. Partial: 5pts for computing sum, 15pts for correct mapping, 15pts for negative/zero handling.",
+        "Comments": "No code was provided. The answer section only contains a comment stating it was removed intentionally. No partial credit can be awarded as none of the required components are present."
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { Activity, StopCircle, Home, Download, FolderOpen, ExternalLink, GripVertical } from "lucide-react";
+import { useNavigate, Link } from "react-router-dom";
+import { Activity, StopCircle, Home, Download, FolderOpen, ExternalLink, GripVertical, CheckCircle2, History } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppLayout } from "@/components/layout";
@@ -224,6 +224,22 @@ export default function MonitorPage() {
               selectedNodeId={selectedNodeId}
               onNodeClick={(id) => setSelectedNodeId(id || null)}
             />
+          )}
+
+          {isComplete && !isGenerating && (
+            <div className="absolute bottom-4 left-4 right-4 bg-success/10 border border-success rounded-lg p-4 flex items-center justify-between z-10">
+              <div className="flex items-center gap-3 text-success">
+                <CheckCircle2 size={20} />
+                <span className="font-medium text-sm">Generation completed successfully.</span>
+              </div>
+              <Link
+                to="/history"
+                className="flex items-center gap-1.5 text-sm font-medium text-success hover:underline"
+              >
+                <History size={14} />
+                Check results in history
+              </Link>
+            </div>
           )}
 
           {error && !isCancelled && (

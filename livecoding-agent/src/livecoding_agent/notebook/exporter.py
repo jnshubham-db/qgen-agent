@@ -14,6 +14,7 @@ Also supports uploading notebooks to Databricks workspace after local generation
 
 import base64
 import csv
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -417,10 +418,11 @@ print(f"Loading data from: {{dataset_path}}")
         spark_answers = self.create_answers_notebook(spark_output_copy, "03", schema=schema)
         notebooks.extend([spark_questions, spark_answers])
 
-        # Generate metadata CSV
+        # Generate metadata CSV (legacy) and rubric JSON
         metadata_csv = self.create_metadata_csv(sql_output, python_output, spark_output)
+        rubric_json = self.create_rubric_json(sql_output, python_output, spark_output)
 
-        return notebooks, metadata_csv
+        return notebooks, metadata_csv, rubric_json
     
     def export_and_write_all(
         self,
@@ -443,13 +445,13 @@ print(f"Loading data from: {{dataset_path}}")
         # Get domain from schema
         domain = schema.domain or "default"
         
-        # Export notebooks and metadata CSV
-        notebooks, metadata_csv = self.export_all(
+        notebooks, metadata_csv, rubric_json = self.export_all(
             schema, sql_output, python_output, spark_output
         )
         
-        # Write to disk with domain folder
-        return self.write_notebooks(notebooks, domain=domain, metadata_csv=metadata_csv)
+        return self.write_notebooks(
+            notebooks, domain=domain, metadata_csv=metadata_csv, rubric_json=rubric_json,
+        )
 
     def create_metadata_csv(
         self,
@@ -580,18 +582,98 @@ print(f"Loading data from: {{dataset_path}}")
         
         return output.getvalue()
 
+    @staticmethod
+    def _build_grading_criteria(qa: QuestionAnswer) -> dict:
+        """Build a standardised Grading Criteria dict for one question.
+
+        Target format:
+            { "Summary": "...", "Partial_marking": [{ "points": N, "summary": "..." }] }
+
+        Handles three sources:
+        - SQL/Python: problem_metadata["grading_criteria"] may already be a dict
+          with Summary/Partial_marking, or a plain string.
+        - Spark: problem_metadata["grading"] is a list of optimisation objects.
+        """
+        metadata = qa.problem_metadata or {}
+
+        # --- SQL / Python path ---
+        gc = metadata.get("grading_criteria")
+        if gc is not None:
+            if isinstance(gc, dict):
+                return {
+                    "Summary": gc.get("Summary", gc.get("summary", "")),
+                    "Partial_marking": gc.get("Partial_marking", gc.get("partial_marking", [])),
+                }
+            return {"Summary": str(gc), "Partial_marking": []}
+
+        # --- Spark path ---
+        grading = metadata.get("grading")
+        if isinstance(grading, list) and grading:
+            summary_parts = [g.get("optimization_name", "") for g in grading if g.get("optimization_name")]
+            partial = [
+                {
+                    "points": g.get("optimization_points", 0),
+                    "summary": g.get("optimization_grading_criteria", g.get("optimization_name", "")),
+                }
+                for g in grading
+            ]
+            return {
+                "Summary": "; ".join(summary_parts) if summary_parts else "Spark optimisations",
+                "Partial_marking": partial,
+            }
+
+        return {"Summary": "", "Partial_marking": []}
+
+    def create_section_rubric_json(self, section_output: SectionOutput) -> dict:
+        """Create rubric JSON dict for a single section.
+
+        Returns dict mapping question number (str) -> rubric entry.
+        """
+        section: dict[str, dict] = {}
+        section_name = section_output.section_name
+        if section_name == "Optimization":
+            section_name = "Spark"
+
+        for qa in section_output.questions:
+            section[str(qa.question_number)] = {
+                "Points": qa.points,
+                "Grading Criteria": self._build_grading_criteria(qa),
+            }
+        return section
+
+    def create_rubric_json(
+        self,
+        sql_output: SectionOutput,
+        python_output: SectionOutput,
+        spark_output: SectionOutput,
+    ) -> str:
+        """Create the full rubric JSON string for all sections.
+
+        Returns JSON string in the same format as evaluation rubric sets.
+        """
+        rubric: dict[str, dict] = {}
+        for section_output, name in [
+            (sql_output, "SQL"),
+            (python_output, "Python"),
+            (spark_output, "Spark"),
+        ]:
+            rubric[name] = self.create_section_rubric_json(section_output)
+        return json.dumps(rubric, indent=4)
+
     def write_notebooks(
         self,
         notebooks: list[NotebookOutput],
         domain: str = "",
         metadata_csv: str = "",
+        rubric_json: str = "",
     ) -> list[Path]:
         """Write notebooks to disk.
 
         Args:
             notebooks: List of notebooks to write
             domain: Optional domain name for folder organization
-            metadata_csv: Optional CSV content for metadata
+            metadata_csv: Optional CSV content for metadata (legacy)
+            rubric_json: Optional rubric JSON content
 
         Returns:
             List of paths to written files
@@ -617,11 +699,18 @@ print(f"Loading data from: {{dataset_path}}")
             path.write_text(nb.content)
             paths.append(path)
 
-        # Write metadata CSV if provided
+        # Write metadata CSV if provided (legacy)
         if metadata_csv:
             csv_path = output_base / "questions_metadata.csv"
             csv_path.write_text(metadata_csv)
             paths.append(csv_path)
+
+        # Write rubric JSON if provided
+        if rubric_json:
+            rubric_filename = f"{domain}_rubric.json" if domain else "rubric.json"
+            json_path = output_base / rubric_filename
+            json_path.write_text(rubric_json)
+            paths.append(json_path)
 
         return paths
 
@@ -697,6 +786,7 @@ print(f"Loading data from: {{dataset_path}}")
         databricks_path: str,
         domain: str = "",
         metadata_csv: str = "",
+        rubric_json: str = "",
     ) -> list[str]:
         """Upload notebooks to Databricks workspace.
 
@@ -704,7 +794,8 @@ print(f"Loading data from: {{dataset_path}}")
             notebooks: List of notebooks to upload
             databricks_path: Databricks workspace path (e.g., /Workspace/Shared/livecoding_agent/output)
             domain: Optional domain name for folder organization
-            metadata_csv: Optional CSV content for metadata
+            metadata_csv: Optional CSV content for metadata (legacy)
+            rubric_json: Optional rubric JSON content
 
         Returns:
             List of Databricks workspace paths where notebooks were uploaded
@@ -781,11 +872,28 @@ print(f"Loading data from: {{dataset_path}}")
             uploaded_paths.append(csv_path)
             log_debug(f"Uploaded metadata CSV to: {csv_path}")
 
+        # Upload rubric JSON if provided (named {domain}_rubric.json)
+        rubric_workspace_path = ""
+        if rubric_json:
+            rubric_filename = f"{domain}_rubric.json" if domain else "rubric.json"
+            rubric_workspace_path = f"{base_path}/{rubric_filename}"
+            json_bytes = rubric_json.encode("utf-8")
+            json_b64 = base64.b64encode(json_bytes).decode("utf-8")
+
+            client.workspace.import_(
+                path=rubric_workspace_path,
+                format=ImportFormat.AUTO,
+                content=json_b64,
+                overwrite=True,
+            )
+            uploaded_paths.append(rubric_workspace_path)
+            log_debug(f"Uploaded rubric JSON to: {rubric_workspace_path}")
+
         log_info(f"📤 Uploaded {len(uploaded_paths)} files to Databricks workspace: {base_path}")
         
         # Emit notebook generated events with workspace URLs
         try:
-            from ..streaming import get_emitter
+            from ..streaming import EventType, get_emitter
             from ..config import get_workspace_client
             
             emitter = get_emitter()
@@ -793,8 +901,6 @@ print(f"Loading data from: {{dataset_path}}")
             host = ws_client.config.host.rstrip("/") if ws_client.config.host else ""
             
             for nb, path in zip(notebooks, uploaded_paths[:len(notebooks)]):
-                # Build workspace URL
-                # Format: https://workspace.cloud.databricks.com/#workspace/path/to/notebook
                 workspace_url = f"{host}/#workspace{path}" if host else None
                 
                 emitter.emit_notebook_generated(
@@ -802,6 +908,19 @@ print(f"Loading data from: {{dataset_path}}")
                     is_solution=nb.is_answer,
                     workspace_path=path,
                     workspace_url=workspace_url,
+                )
+
+            # Emit rubric location event
+            if rubric_workspace_path:
+                rubric_url = f"{host}/#workspace{rubric_workspace_path}" if host else None
+                rubric_fname = rubric_workspace_path.rsplit("/", 1)[-1]
+                emitter.emit(
+                    EventType.STATUS,
+                    node_name="export_notebooks",
+                    content=f"Rubric saved: {rubric_fname}",
+                    rubric_workspace_path=rubric_workspace_path,
+                    rubric_url=rubric_url,
+                    rubric_filename=rubric_fname,
                 )
         except Exception as e:
             log_debug(f"Failed to emit notebook events: {e}")

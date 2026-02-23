@@ -1,8 +1,8 @@
 /**
- * Sidebar navigation component.
+ * Sidebar navigation component with mode switching (Coding / Evaluation).
  */
 
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Zap,
   Settings,
@@ -11,6 +11,9 @@ import {
   Home,
   Sun,
   Moon,
+  ClipboardCheck,
+  FileJson,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -18,6 +21,8 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/hooks/useTheme';
 import { useGeneration } from '@/context/GenerationContext';
+import { useEvaluation } from '@/context/EvaluationContext';
+import { usePixelTransition } from '@/context/PixelTransitionContext';
 
 interface NavItemProps {
   to: string;
@@ -55,66 +60,158 @@ interface SidebarProps {
 }
 
 export function Sidebar({ isRunning: isRunningProp }: SidebarProps) {
-  let isRunning = isRunningProp ?? false;
-  try {
-    const generation = useGeneration();
-    isRunning = generation.isGenerating;
-  } catch {
-    // Context not available, use prop
-  }
   const location = useLocation();
+  const navigate = useNavigate();
   const { resolvedTheme, toggleTheme } = useTheme();
   const pathname = location.pathname;
-  
+
+  const isEvalMode = pathname.startsWith('/eval');
+
+  let codingRunning = isRunningProp ?? false;
+  try {
+    const generation = useGeneration();
+    codingRunning = generation.isGenerating;
+  } catch {
+    // Context not available
+  }
+
+  let evalRunning = false;
+  try {
+    const evaluation = useEvaluation();
+    evalRunning = evaluation.isEvaluating;
+  } catch {
+    // Context not available
+  }
+
+  const { triggerTransition } = usePixelTransition();
+
+  const handleModeSwitch = () => {
+    const isDark = document.documentElement.classList.contains('dark');
+    const targetColor = isEvalMode
+      ? (isDark ? '#14b8a6' : '#0d9488')
+      : (isDark ? '#f59e0b' : '#d97706');
+
+    triggerTransition(() => {
+      navigate(isEvalMode ? '/' : '/eval');
+    }, targetColor);
+  };
+
   return (
     <div className="w-16 lg:w-64 bg-sidebar-background border-r border-sidebar-border flex flex-col shadow-sm z-20 transition-all duration-300">
       {/* Logo */}
       <div className="p-4 lg:p-6 border-b border-sidebar-border flex items-center gap-2">
         <div className="p-2 bg-primary rounded-lg">
-          <Zap size={20} className="text-primary-foreground" />
+          {isEvalMode ? (
+            <ClipboardCheck size={20} className="text-primary-foreground" />
+          ) : (
+            <Zap size={20} className="text-primary-foreground" />
+          )}
         </div>
         <div className="hidden lg:block">
-          <h1 className="text-lg font-bold tracking-tight">Q-gen Agent</h1>
-          <p className="text-xs text-muted-foreground">Notebook Generator</p>
+          <h1 className="text-lg font-bold tracking-tight">
+            {isEvalMode ? 'Eval Agent' : 'Q-gen Agent'}
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            {isEvalMode ? 'Notebook Evaluator' : 'Notebook Generator'}
+          </p>
         </div>
       </div>
-      
+
+      {/* Mode Switch */}
+      <div className="p-2 lg:px-4 lg:pt-3 lg:pb-0">
+        <Button
+          variant="outline"
+          size="sm"
+          className={cn(
+            'w-full justify-start gap-2 text-xs border-dashed transition-colors',
+            isEvalMode
+              ? 'hover:bg-accent/50'
+              : 'hover:bg-accent/50'
+          )}
+          onClick={handleModeSwitch}
+        >
+          <ArrowLeftRight size={14} />
+          <span className="hidden lg:inline">
+            {isEvalMode ? 'Switch to Coding' : 'Switch to Evaluation'}
+          </span>
+        </Button>
+      </div>
+
       {/* Navigation */}
       <nav className="flex-1 p-2 lg:p-4 overflow-y-auto">
         <div className="hidden lg:block text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 px-2">
-          Menu
+          {isEvalMode ? 'Evaluation' : 'Menu'}
         </div>
-        
-        <NavItem
-          to="/"
-          icon={Home}
-          label="Homepage"
-          isActive={pathname === '/'}
-        />
-        <NavItem
-          to="/monitor"
-          icon={Activity}
-          label="Monitor"
-          isActive={pathname === '/monitor'}
-          badge={isRunning ? 'Running' : undefined}
-          badgeVariant={isRunning ? 'info' : undefined}
-        />
-        <NavItem
-          to="/history"
-          icon={History}
-          label="History"
-          isActive={pathname === '/history'}
-        />
-        <NavItem
-          to="/settings"
-          icon={Settings}
-          label="Settings"
-          isActive={pathname === '/settings'}
-        />
+
+        {isEvalMode ? (
+          <>
+            <NavItem
+              to="/eval"
+              icon={Home}
+              label="Evaluation Home"
+              isActive={pathname === '/eval'}
+            />
+            <NavItem
+              to="/eval/monitor"
+              icon={Activity}
+              label="Monitor"
+              isActive={pathname === '/eval/monitor'}
+              badge={evalRunning ? 'Running' : undefined}
+              badgeVariant={evalRunning ? 'info' : undefined}
+            />
+            <NavItem
+              to="/eval/history"
+              icon={History}
+              label="History"
+              isActive={pathname === '/eval/history'}
+            />
+            <NavItem
+              to="/eval/sets"
+              icon={FileJson}
+              label="Manage Sets"
+              isActive={pathname === '/eval/sets'}
+            />
+            <NavItem
+              to="/eval/settings"
+              icon={Settings}
+              label="Settings"
+              isActive={pathname === '/eval/settings'}
+            />
+          </>
+        ) : (
+          <>
+            <NavItem
+              to="/"
+              icon={Home}
+              label="Homepage"
+              isActive={pathname === '/'}
+            />
+            <NavItem
+              to="/monitor"
+              icon={Activity}
+              label="Monitor"
+              isActive={pathname === '/monitor'}
+              badge={codingRunning ? 'Running' : undefined}
+              badgeVariant={codingRunning ? 'info' : undefined}
+            />
+            <NavItem
+              to="/history"
+              icon={History}
+              label="History"
+              isActive={pathname === '/history'}
+            />
+            <NavItem
+              to="/settings"
+              icon={Settings}
+              label="Settings"
+              isActive={pathname === '/settings'}
+            />
+          </>
+        )}
       </nav>
-      
+
       <Separator />
-      
+
       {/* Footer */}
       <div className="p-2 lg:p-4">
         <Button

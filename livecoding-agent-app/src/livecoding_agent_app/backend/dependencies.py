@@ -1,11 +1,16 @@
+from pathlib import Path
 from typing import Annotated, Optional
 
 from databricks.sdk import WorkspaceClient
 from dotenv import load_dotenv
 from fastapi import Header
 
-# Load environment variables from .env file
-load_dotenv()
+_project_root = Path(__file__).parent.parent.parent.parent
+_env_file = _project_root / ".env"
+if _env_file.exists():
+    load_dotenv(dotenv_path=_env_file)
+else:
+    load_dotenv()
 
 # Cached workspace client for non-OBO use
 _workspace_client: Optional[WorkspaceClient] = None

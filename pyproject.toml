@@ -12,9 +12,10 @@ dependencies = []
 
 [tool.uv]
 # Define workspace members - uv will discover and manage these packages
-workspace = { members = ["livecoding-agent", "livecoding-agent-app"] }
+workspace = { members = ["livecoding-agent", "livecoding-agent-app", "livecoding-agent-evaluation"] }
 
 # Workspace sources for local development
 # This allows packages to reference each other by name
 [tool.uv.sources]
 livecoding-agent = { workspace = true }
+evaluation-agent = { workspace = true }

@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrated exceptional technical proficiency across all three sections, achieving perfect scores in SQL (100/100), Python (100/100), and Spark (120/120). They showed strong command of SQL analytics, Python fundamentals, and Spark optimization principles, producing consistently correct and well-structured solutions. The candidate is clearly well-prepared for a data engineering role requiring these core competencies.",
+    "Pros/Strengths": "Consistently clean, readable, and correct code across all sections \u2014 every solution produced the expected output with proper edge case handling. Strong grasp of advanced concepts including SQL window functions, correlated subqueries, Pythonic idioms (list comprehensions, set-based deduplication), and Spark optimization techniques (predicate pushdown, column pruning, selective Delta overwrites). Well-commented Spark code demonstrated not just implementation ability but clear understanding of *why* each optimization matters.",
+    "Cons/Weaknesses": "Minor stylistic improvements could be made: the SQL correlated subquery in Q3 could be replaced with a more performant CTE/window approach, Python solutions lacked type hints and could leverage more idiomatic constructs like generator expressions. No significant technical gaps were identified \u2014 all weaknesses are minor and do not impact correctness or overall readiness."
+  },
+  "finalScore": 100.0,
+  "sectionResults": {
+    "SQL": 100.0,
+    "Spark": 100.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+        "Comments": "Correct GROUP BY, AVG, column aliases, and ORDER BY descending. Perfect solution."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+        "Comments": "Correct use of TO_DATE for pickup date, RANK() window function partitioned by date and ordered by trip_distance DESC. Rank 1 correctly represents the longest trip."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day.",
+        "Comments": "Correct correlated subquery approach. Compares each trip's distance to the average distance for its pickup day using TO_DATE matching. Logically sound and produces correct results."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) for predicate pushdown via the DataFrame API, replacing the Python-loop-based filtering."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate uses .select('pickup_zip', 'tpep_pickup_datetime', 'fare_amount', 'trip_distance') to select only the required columns, enabling column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "The optimized solution completely removes collect() and the Python for-loop, using only lazy DataFrame transformations throughout."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filters use built-in Spark column expressions (F.col('trip_distance') > 0, F.col('fare_amount') >= 0) without any UDFs."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate correctly identifies repartition(5000) as a bottleneck, removes it, and uses partitionBy('pickup_date') in the write instead. The explanation about avoiding extreme repartition values is appropriate."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Candidate uses replaceWhere with a date range predicate for 2016, combined with mode('overwrite') and partitionBy('pickup_date'), which is the correct Delta selective overwrite strategy."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "Correct implementation using a loop with modulo check. Handles empty lists correctly (returns 0 since total starts at 0 and loop doesn't execute). Does not modify the original list. Both test cases produce correct output."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "Correct one-liner list comprehension that flattens the nested list. Output matches expected [1, 2, 3, 4, 5]. Clean and Pythonic approach."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}. Partial: 5 pts for computing sum, 15 pts for correct mapping, 15 pts for negative/zero handling.",
+        "Comments": "Correctly computes sum per tuple (5/5). Correctly maps sums to unique sorted tuples using sets then sorted() (15/15). Correctly handles negative and zero sums with appropriate string keys (15/15). Uses sets for deduplication which is a good approach. Output is fully correct."
+      }
+    ]
+  }
+}

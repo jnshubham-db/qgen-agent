@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates strong technical proficiency across SQL, Python, and Spark, earning perfect scores in SQL and Python while scoring approximately 75% on Spark optimizations. SQL and Python solutions are consistently clean, correct, and well-structured, with multiple approaches provided where applicable. The Spark section reveals gaps in attention to detail and completeness that slightly temper an otherwise excellent performance.",
+    "Pros/Strengths": "Excellent command of SQL fundamentals including window functions, CTEs, and complex filtering logic, with all three queries producing correct results. Python solutions are Pythonic and demonstrate depth through multiple approaches (iterative/recursive, two-pointer/hash-set). Strong understanding of Spark optimization concepts including broadcast joins, UDF elimination, predicate pushdown, and explicit schema definition.",
+    "Cons/Weaknesses": "Critical attention-to-detail issue in Spark: coalesce(1) was left in the code despite a comment acknowledging it should be removed, and the required write operation was entirely omitted\u2014suggesting the candidate may rush through implementation. Edge case handling is consistently absent across Python solutions (e.g., empty strings, negative inputs), which could be problematic in production code. The Spark section's incomplete deliverable (missing output write) indicates the candidate may not fully follow through on all requirements under time pressure."
+  },
+  "finalScore": 100.0,
+  "sectionResults": {
+    "SQL": 100.0,
+    "Spark": 100.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Filters/Joins: free plan users watching multiple days \u2014 no partial credit.",
+        "Comments": "Correct solution. Properly joins viewership with subscriptions, filters for Free plan, groups by user_id, and uses HAVING COUNT(DISTINCT view_date) > 1. Returns the expected columns user_id and number_of_days_viewed."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Window function: most recent content per user \u2014 no partial credit.",
+        "Comments": "Correct solution. Uses ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY view_date DESC) to identify the most recent content per user. Returns user_id, content_id, and view_date as required."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Window functions + subqueries: most watching users. 20 pts for window function and grouping, 20 pts for correct solution.",
+        "Comments": "Excellent solution. Uses a CTE to join tables, then applies ROW_NUMBER() OVER (PARTITION BY plan_type, view_date ORDER BY watch_time DESC, user_id ASC) to correctly identify the top watcher per plan_type and view_date, with proper tiebreaker logic (smallest user_id). The approach is logically correct and well-structured."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Explicit schema instead of inferSchema",
+        "Comments": "Candidate defined a full explicit StructType schema and used it in spark.read.csv() instead of inferSchema=True. Fully meets the criteria."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Read directory/array of file paths vs multiple union()",
+        "Comments": "Candidate passed a list of file paths to spark.read.csv() instead of chaining multiple .union() calls. Correct optimization."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove coalesce",
+        "Comments": "The candidate's solution still contains 'df = df.coalesce(1)' despite having a comment '# Avoid coalesce'. The problematic coalesce(1) was not removed."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Use withColumns/select() vs multiple withColumn()",
+        "Comments": "Candidate used withColumns({...}) to add multiple columns in a single call instead of chaining multiple withColumn(). Correct optimization."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Avoid UDFs",
+        "Comments": "Candidate replaced the Python UDF with built-in Spark functions using when().when().otherwise(). UDF is completely removed from the solution."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast join for small lookup tables",
+        "Comments": "Candidate correctly used broadcast(carrier_lookup) in the join operation for the small dimension table."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Filter before join (predicate pushdown)",
+        "Comments": "Candidate moved the filter(col('DepDelay') > 10) before the join, reducing data shuffled during the join. Correct optimization."
+      },
+      {
+        "questionNumber": 8,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove unnecessary repartition while write",
+        "Comments": "The candidate does not write to outputPath and does not address any write-specific repartition optimization. No write operation is present in the solution."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Mask every character with '*' except first, last, and unique characters",
+        "Comments": "Correct solution. Uses frequency dictionary to count occurrences, preserves first/last characters and characters appearing only once, masks all others with '*'. All test cases produce expected output."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Sum of first n natural numbers \u2014 full credit for correct solution.",
+        "Comments": "Candidate provides both iterative and recursive solutions, both correct. The iterative approach sums 1 to n using a loop, and the recursive approach has proper base case (n==1 returns 1). Both return 15 for n=5."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Sorting of source array (10 pts) + Correct output (30 pts)",
+        "Comments": "Two solutions provided. The two-pointer approach sorts the array and correctly finds pairs. The hash-set approach also correctly finds unique pairs. Both return tuples in (smaller, larger) form using set for uniqueness. Minor note: the first solution's test call uses target=4 instead of 5, but the logic is correct. The second solution's test correctly uses target=5 and produces the expected output."
+      }
+    ]
+  }
+}

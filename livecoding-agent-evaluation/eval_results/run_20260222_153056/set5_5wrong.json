@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates a highly polarized skill profile: exceptional Spark optimization knowledge (perfect score) contrasted with no SQL submissions and minimal Python work (1 of 3 questions answered). While the Spark expertise is impressive and production-ready, the absence of SQL solutions and incomplete Python answers raise serious concerns about foundational skills required for a data engineering role. The candidate may be well-suited for a Spark-focused position but needs to demonstrate SQL and Python competency before being considered ready for a general data engineering role.",
+    "Pros/Strengths": "Outstanding Spark performance with perfect marks across all six criteria, including sophisticated techniques like replaceWhere for selective Delta overwrites, proper predicate pushdown, and consistent use of pure DataFrame API without anti-patterns. The one completed Python answer showed clean, idiomatic use of list comprehensions, indicating some Python fluency. Code in the Spark section was well-structured with clear comments explaining optimization rationale.",
+    "Cons/Weaknesses": "All three SQL questions were completely unanswered (0/100), representing a critical gap for any data engineering role that requires querying, aggregation, window functions, or subqueries. Two of three Python questions were missing or broken, with only 30/100 scored, suggesting either severe time management issues or incomplete preparation. The overall completion rate outside of Spark was alarmingly low (~10%), making it impossible to assess the candidate's breadth of technical skills."
+  },
+  "finalScore": 49.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 100.0,
+    "Python": 30.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+        "Comments": "No SQL code was provided. The answer was intentionally removed and no code cells exist between this question and the next."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+        "Comments": "No SQL code was provided. The answer was intentionally removed and no code cells exist between this question and the next."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day.",
+        "Comments": "No SQL code was provided. The answer was intentionally removed and no code cells exist after this question."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) for predicate pushdown via DataFrame API."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate uses .select() with only the 4 required columns (pickup_zip, tpep_pickup_datetime, fare_amount, trip_distance), demonstrating proper column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "Entire solution uses pure DataFrame API with no collect(), toPandas(), or Python loops."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filters use built-in Spark column expressions (F.col) with no UDFs."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate explains the issue with arbitrary large repartition values and avoids unnecessary repartitioning. The commented-out repartition by pickup_date shows understanding of reasonable partitioning."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Candidate correctly uses replaceWhere option with a date predicate to selectively overwrite only 2016 data in the Delta table, combined with partitionBy('pickup_date')."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "No valid code cell exists between Question 1 and Question 2. The markdown cell contains a syntax error ('this_is_invalid =') and comments indicating the answer was removed. No function definition or working solution provided."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "Correct one-liner using list comprehension: `[item for sublist in list_of_lists for item in sublist]`. Produces the expected output [1, 2, 3, 4, 5]. The trailing invalid syntax lines do not negate the valid answer."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}.",
+        "Comments": "Question 3 is not present in the notebook. No code or attempt was made for this question."
+      }
+    ]
+  }
+}

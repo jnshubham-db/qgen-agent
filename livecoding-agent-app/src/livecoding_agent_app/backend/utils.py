@@ -27,7 +27,7 @@ def add_not_found_handler(app: FastAPI):
             looks_like_asset = "." in path.split("/")[-1]
             
             # Known SPA routes that should always serve index.html
-            known_spa_routes = ["/monitor", "/history", "/settings", "/generate"]
+            known_spa_routes = ["/monitor", "/history", "/settings", "/generate", "/eval"]
             is_spa_route = any(path.startswith(route) for route in known_spa_routes)
 
             logger.debug(

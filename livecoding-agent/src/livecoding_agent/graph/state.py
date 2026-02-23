@@ -22,13 +22,13 @@ class SectionState(TypedDict):
     retry_count: int
     current_index: int
     error_messages: list[str]
-    completed: bool  # Track if this branch is done
-    section_metadata: str  # CSV metadata for this section
+    completed: bool
+    section_metadata: str  # CSV metadata for this section (legacy)
+    section_rubric: dict  # Rubric JSON dict for this section
 
 
 def merge_section_state(left: SectionState, right: SectionState) -> SectionState:
     """Merge two section states (for parallel execution)."""
-    # Right overwrites left for most fields
     return {
         "questions": right.get("questions", left.get("questions", [])),
         "validation_passed": right.get("validation_passed", left.get("validation_passed", False)),
@@ -37,6 +37,7 @@ def merge_section_state(left: SectionState, right: SectionState) -> SectionState
         "error_messages": right.get("error_messages", left.get("error_messages", [])),
         "completed": right.get("completed", left.get("completed", False)),
         "section_metadata": right.get("section_metadata", left.get("section_metadata", "")),
+        "section_rubric": right.get("section_rubric", left.get("section_rubric", {})),
     }
 
 
@@ -97,8 +98,11 @@ class AgentState(TypedDict):
     # Generated notebooks - merge lists
     notebooks: Annotated[list[NotebookOutput], merge_notebooks]
     
-    # Metadata CSV content for all questions (CUJ requirement)
+    # Metadata CSV content for all questions (legacy)
     metadata_csv: Optional[str]
+    
+    # Rubric JSON content for all questions
+    rubric_json: Optional[str]
 
     # Overall status - support concurrent updates
     current_section: Annotated[str, take_last_value]
@@ -134,6 +138,7 @@ def create_initial_state(config: AgentConfig) -> AgentState:
             error_messages=[],
             completed=False,
             section_metadata="",
+            section_rubric={},
         ),
         python=SectionState(
             questions=[],
@@ -143,6 +148,7 @@ def create_initial_state(config: AgentConfig) -> AgentState:
             error_messages=[],
             completed=False,
             section_metadata="",
+            section_rubric={},
         ),
         spark=SectionState(
             questions=[],
@@ -152,9 +158,11 @@ def create_initial_state(config: AgentConfig) -> AgentState:
             error_messages=[],
             completed=False,
             section_metadata="",
+            section_rubric={},
         ),
         notebooks=[],
-        metadata_csv=None,  # Will be populated during export
+        metadata_csv=None,
+        rubric_json=None,
         current_section="dataset",
         completed_sections=[],
         success=True,  # Start as True, any failure sets to False

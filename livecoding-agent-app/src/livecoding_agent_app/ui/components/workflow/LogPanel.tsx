@@ -17,6 +17,7 @@ interface LogPanelProps {
   nodeStatus: NodeStatus;
   logs: StreamingEvent[];
   onClose: () => void;
+  title?: string;
 }
 
 function getEventIcon(eventType: string) {
@@ -134,7 +135,7 @@ function getDisplayableMetadata(metadata: Record<string, unknown> | undefined): 
   return Object.entries(metadata).filter(([key]) => !METADATA_EXCLUDE_FIELDS.includes(key));
 }
 
-export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose }: LogPanelProps) {
+export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }: LogPanelProps) {
   // Logs are pre-filtered by GenerationContext, just use them directly
   const filteredLogs = logs;
   
@@ -172,7 +173,7 @@ export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose }: LogPa
       <div className="p-4 border-b flex items-center justify-between bg-muted/50">
         <div className="flex items-center gap-2">
           <Terminal size={18} className="text-primary" />
-          <span className="font-mono font-bold">Live Coding Agent Logs</span>
+          <span className="font-mono font-bold">{title || 'Live Coding Agent Logs'}</span>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose}>
           <X size={18} />

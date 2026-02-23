@@ -23,8 +23,12 @@ tbd/
 node_modules/
 .vscode/
 .idea/
+.tanstack
 live_coding_notebook_generator_prd.md
 USAGE.md
 TESTING_GUIDE.md
 .playwright-mcp/
 *.mp4
+__dist__/
+__pycache__/
+eval_history/

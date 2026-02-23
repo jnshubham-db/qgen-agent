@@ -1,0 +1,82 @@
+[project]
+name = "evaluation-agent"
+version = "0.1.0"
+description = "AI-powered agent that evaluates candidate answers for Databricks live-coding interviews using DSPy and LangGraph"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dspy>=3.1",
+    "langgraph>=0.3.3",
+    "langchain-core>=0.3",
+    "databricks-sdk>=0.78",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "python-dotenv>=1.0.0",
+    "click>=8.1",
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.406",
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project.scripts]
+evaluate = "evaluation_agent.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evaluation_agent"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/evaluation_agent/**/*.py"]
+
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+markers = [
+    "integration: marks tests as requiring LLM (deselect with '-m \"not integration\"')",
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["src/evaluation_agent"]
+branch = true
+omit = [
+    "*/__pycache__/*",
+    "*/tests/*",
+    "*/.venv/*",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+    "@abstractmethod",
+]
+show_missing = true
+precision = 2
+
+[tool.uv]

@@ -525,8 +525,11 @@ def setup_workspace_paths(
     """Set up Databricks Workspace folder structure.
     
     Creates:
-    - {workspace_base_path}/code/       - For generated notebooks
-    - {workspace_base_path}/validation/ - For validation notebooks
+    - {workspace_base_path}/code/              - For generated notebooks
+    - {workspace_base_path}/validation/        - For validation notebooks
+    - {workspace_base_path}/eval/results/      - For evaluation results
+    - {workspace_base_path}/eval/imported_dbc/ - For imported DBC archives
+    - {workspace_base_path}/eval/rubric_sets/  - For rubric set JSON files
     
     Args:
         client: WorkspaceClient instance
@@ -545,12 +548,18 @@ def setup_workspace_paths(
         "base": base,
         "code": f"{base}/code",
         "validation": f"{base}/validation",
+        "eval_results": f"{base}/eval/results",
+        "eval_imported_dbc": f"{base}/eval/imported_dbc",
+        "eval_rubric_sets": f"{base}/eval/rubric_sets",
     }
     
     # Map folder names to resource IDs
     folder_resource_map = {
         "code": "folder_code",
         "validation": "folder_validation",
+        "eval_results": "folder_eval_results",
+        "eval_imported_dbc": "folder_eval_imported_dbc",
+        "eval_rubric_sets": "folder_eval_rubric_sets",
     }
     
     for name, path in paths.items():
@@ -702,8 +711,11 @@ def configure_workspace_with_options(
     Creates:
     1. Unity Catalog: catalog, schema, and volume for datasets/history
     2. Workspace folder structure:
-       - {workspace_base_path}/code/       - For generated notebooks
-       - {workspace_base_path}/validation/ - For validation notebooks
+       - {workspace_base_path}/code/              - For generated notebooks
+       - {workspace_base_path}/validation/        - For validation notebooks
+       - {workspace_base_path}/eval/results/      - For evaluation results
+       - {workspace_base_path}/eval/imported_dbc/ - For imported DBC archives
+       - {workspace_base_path}/eval/rubric_sets/  - For rubric set JSON files
     3. Sample validation notebooks for each tool
     4. Databricks jobs that reference these notebooks
     5. Optionally saves tool_config.json with configured paths

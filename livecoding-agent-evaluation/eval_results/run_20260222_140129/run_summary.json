@@ -1,0 +1,23 @@
+{
+  "iteration": 1,
+  "timestamp": "2026-02-22T14:03:26.449508",
+  "sets": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "variants": [
+    "fullcorrect",
+    "1wrong",
+    "2wrong",
+    "3wrong",
+    "4wrong",
+    "5wrong"
+  ],
+  "total_evaluations": 30,
+  "successful": 0,
+  "failed": 30,
+  "scores": {}
+}

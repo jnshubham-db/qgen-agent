@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate scored 270/350 (77%) across all sections, with exceptional Spark optimization skills (150/150) but notable gaps in Python completeness (50/100) and a critical SQL window function error (70/100). When problems are attempted, the quality is generally high \u2014 clean code, correct logic, and good understanding of performance implications. However, the pattern of incomplete or flawed submissions in SQL and Python raises concerns about time management or foundational knowledge gaps.",
+    "Pros/Strengths": "Spark knowledge is outstanding, with all six optimizations correctly identified and implemented including UDF elimination, schema specification, and partition management. The candidate writes clean, Pythonic code and demonstrates strong SQL skills in joins, subqueries, and aggregation logic (Q1 and Q3 were perfect). When engaged with a problem, the solutions show thoughtful design choices like generator expressions, proper use of ROUND/GROUP BY, and defensive coding patterns.",
+    "Cons/Weaknesses": "Two of three Python questions were left completely unanswered, suggesting significant time management issues or gaps in basic Python operations like dictionary comprehensions and list manipulation. The SQL window function question revealed a fundamental misunderstanding of PARTITION BY in ROW_NUMBER(), which is a core analytical SQL concept expected for this role. The pattern of incomplete work across multiple sections (3 of 9 questions missed or failed) is a notable concern for role readiness."
+  },
+  "finalScore": 76.0,
+  "sectionResults": {
+    "SQL": 70.0,
+    "Spark": 100.0,
+    "Python": 50.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Usage of filters and Joins to find denylisted users - no partial credit needed.",
+        "Comments": "Correct use of INNER JOIN between bookings and entity tables, with proper filter on deny_listed = 'Yes'. DISTINCT correctly returns unique denylisted user_ids."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of window function(s) to find latest 2 bookings by user_id - no partial credit needed.",
+        "Comments": "The candidate uses ROW_NUMBER() but fails to include PARTITION BY user_id, which means the query returns the 2 most recent bookings globally rather than the latest 2 per user_id. The user_id column is also missing from the output. This does not satisfy the requirement."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Usage of Grouping and subqueries/CTE to find rate of bookings cancelled per day with non denylisted records. Deduct 10 if more than 2 subqueries.",
+        "Comments": "Correct approach: GROUP BY booking_date, two NOT IN subqueries to exclude denylisted users and hotels, and proper cancellation rate calculation using SUM/COUNT with ROUND to 2 decimal places. Exactly 2 subqueries used, so no deduction."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove UDF; use built-in functions",
+        "Comments": "Correctly replaced the Python UDF with built-in Spark SQL functions (substring, trim, regexp_replace via F.expr). This eliminates Python serialization overhead."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Provide schema while reading CSV",
+        "Comments": "Defined an explicit StructType schema with appropriate data types and used .schema() instead of inferSchema, reducing the number of Spark jobs to 1 for CSV reading."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Add dropDuplicates on state column in states_df",
+        "Comments": "Moved dropDuplicates(['id']) to the states_df creation step, before the join. This reduces the data volume before the join operation, improving performance."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove/Fix repartition",
+        "Comments": "Replaced repartition(10000) with repartition(spark.sparkContext.defaultParallelism), addressing the excessive partition count. Also included a try/except for serverless compatibility."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Partition by state_shortcut",
+        "Comments": "Added .partitionBy('state_shortcut') to the write operation as required by the problem statement."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Write to Delta/Parquet format",
+        "Comments": "Changed the output format from JSON to Parquet, which is a columnar, compressed format that is significantly more efficient for analytical workloads."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Dictionary: True if value > threshold, else False \u2014 minimal time complexity.",
+        "Comments": "The candidate's 'Code here' cell is empty \u2014 it only initializes an empty dictionary and prints it. The 'Solution' cell appears to be a pre-provided reference solution, not the candidate's work. No points awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Rotate list right by 2 positions.",
+        "Comments": "The candidate's 'Code here' cell is empty \u2014 it only initializes an empty list and prints it. The 'Solution' cell appears to be a pre-provided reference solution, not the candidate's work. No points awarded."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 50.0,
+        "gradingCriteria": "Return a filtered and sorted list of 3-element sublists. Sort (30pts), Filter (10pts), Expected output (10pts), no O(n^2) penalty.",
+        "Comments": "Excellent solution. The candidate correctly filters active tasks using `task[2]`, sorts by priority descending using `sorted()` with a lambda key, and produces the exact expected output `[[4, 5, True], [1, 3, True], [3, 2, True]]`. Time complexity is O(n log n) which is optimal \u2014 no penalty. Clean, Pythonic code using generator expression inside sorted(). Full marks: 30 (sort) + 10 (filter) + 10 (correct output) = 50."
+      }
+    ]
+  }
+}

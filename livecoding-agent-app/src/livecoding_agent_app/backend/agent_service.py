@@ -25,6 +25,42 @@ from .history_service import create_execution, get_execution, update_execution
 from .models import AgentConfigIn
 
 
+def _resolve_workspace_host() -> str:
+    """Resolve the Databricks workspace host URL.
+
+    Tries (in order):
+    1. DATABRICKS_HOST environment variable
+    2. WorkspaceClient().config.host
+    """
+    import os
+    host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
+    if host:
+        return host
+    try:
+        from .dependencies import get_workspace_client
+        ws = get_workspace_client()
+        host = (ws.config.host or "").rstrip("/")
+        if host:
+            return host
+    except Exception:
+        pass
+    return ""
+
+
+def _build_workspace_folder_url(workspace_path: str) -> str:
+    """Build a full Databricks workspace URL from a workspace path.
+
+    Returns the full URL (https://host/#workspace/path) or the raw path
+    if the host cannot be resolved.
+    """
+    if not workspace_path:
+        return ""
+    host = _resolve_workspace_host()
+    if host:
+        return f"{host}/#workspace{workspace_path}"
+    return workspace_path
+
+
 # =============================================================================
 # Debug Mode: Save Streaming Logs to JSON File
 # =============================================================================
@@ -538,8 +574,10 @@ def run_agent_process(
         # upload_to_databricks with workspace_path and workspace_url.
         # We only need to emit workflow_end here.
 
-        # Build workspace folder URL for the workflow_end event
+        # Build workspace folder URL and rubric URL for the workflow_end event
         workspace_folder_url = None
+        rubric_url = None
+        rubric_filename = None
         if output_dir_databricks:
             try:
                 ws_client = get_workspace_client()
@@ -547,6 +585,9 @@ def run_agent_process(
                 domain = result.dataset_schema.domain if result.dataset_schema else "default"
                 workspace_path = f"{output_dir_databricks.rstrip('/')}/{domain}"
                 workspace_folder_url = f"{host}/#workspace{workspace_path}" if host else None
+                rubric_filename = f"{domain}_rubric.json"
+                rubric_ws_path = f"{workspace_path}/{rubric_filename}"
+                rubric_url = f"{host}/#workspace{rubric_ws_path}" if host else None
             except Exception:
                 pass
 
@@ -565,6 +606,9 @@ def run_agent_process(
             [nb.filename for nb in result.notebooks],
             workspace_folder_url=workspace_folder_url,
             sections_fixed=sections_fixed if sections_fixed else None,
+            interviewer_email=config.get("interviewer_email", ""),
+            rubric_url=rubric_url,
+            rubric_filename=rubric_filename,
         )
 
     except ImportError as e:
@@ -600,6 +644,7 @@ def run_agent_process(
 async def generate_with_websocket(
     websocket: WebSocket,
     config: AgentConfigIn,
+    interviewer_email: str = "",
 ) -> None:
     """Generate notebooks with WebSocket streaming (JSON-based history).
 
@@ -610,6 +655,7 @@ async def generate_with_websocket(
     dspy's thread-local settings issues.
     """
     config_dict = config.model_dump()
+    config_dict["interviewer_email"] = interviewer_email
     
     # Override paths from app_config to ensure consistency
     from .app_config import get_app_config
@@ -665,6 +711,9 @@ async def generate_with_websocket(
     process_alive = True
     was_cancelled = False
     received_workflow_end = False
+    workspace_folder_url_from_event: str | None = None
+    rubric_url_from_event: str | None = None
+    rubric_filename_from_event: str | None = None
     
     # Keep-alive heartbeat settings to prevent connection timeouts
     # Databricks Apps / Azure load balancers may close idle connections
@@ -773,11 +822,18 @@ async def generate_with_websocket(
                 })
 
             if event.get("event_type") == "workflow_end":
-                success = event.get("metadata", {}).get("success", False)
+                end_meta = event.get("metadata", {})
+                success = end_meta.get("success", False)
                 received_workflow_end = True
+                if end_meta.get("workspace_folder_url"):
+                    workspace_folder_url_from_event = end_meta["workspace_folder_url"]
+                if end_meta.get("rubric_url"):
+                    rubric_url_from_event = end_meta["rubric_url"]
+                if end_meta.get("rubric_filename"):
+                    rubric_filename_from_event = end_meta["rubric_filename"]
             elif event.get("event_type") == "workflow_error":
                 error_message = event.get("content", "Unknown error")
-                received_workflow_end = True  # Consider workflow_error as end signal too
+                received_workflow_end = True
 
             try:
                 await websocket.send_json({"type": "event", "data": event})
@@ -833,13 +889,20 @@ async def generate_with_websocket(
                 success=success,
             )
 
+        workspace_folder_url = (
+            workspace_folder_url_from_event
+            or _build_workspace_folder_url(output_dir_databricks)
+        )
+
         update_execution(
             execution_id,
             status=final_status,
             duration_seconds=duration,
             logs=all_events,
             notebooks=notebooks if notebooks else [],
-            workspace_folder=output_dir_databricks,
+            workspace_folder=workspace_folder_url,
+            rubric_url=rubric_url_from_event or None,
+            rubric_filename=rubric_filename_from_event or None,
             error_message=error_message,
             node_statuses=node_statuses,
             node_logs=node_logs,
@@ -1277,6 +1340,9 @@ async def generate_collect_events(
     
     success = False
     error_message = None
+    workspace_folder_url_from_event: str | None = None
+    rubric_url_from_event: str | None = None
+    rubric_filename_from_event: str | None = None
     
     try:
         # Collect all events
@@ -1293,10 +1359,18 @@ async def generate_collect_events(
                         "filename": metadata.get("filename", ""),
                         "path": metadata.get("workspace_path", ""),
                         "is_solution": metadata.get("is_solution", False),
+                        "workspace_url": metadata.get("workspace_url", ""),
                     })
                 
                 if event.get("event_type") == "workflow_end":
-                    success = event.get("metadata", {}).get("success", False)
+                    end_meta = event.get("metadata", {})
+                    success = end_meta.get("success", False)
+                    if end_meta.get("workspace_folder_url"):
+                        workspace_folder_url_from_event = end_meta["workspace_folder_url"]
+                    if end_meta.get("rubric_url"):
+                        rubric_url_from_event = end_meta["rubric_url"]
+                    if end_meta.get("rubric_filename"):
+                        rubric_filename_from_event = end_meta["rubric_filename"]
                 elif event.get("event_type") == "workflow_error":
                     error_message = event.get("content", "Unknown error")
                     
@@ -1312,12 +1386,19 @@ async def generate_collect_events(
         node_statuses, node_logs = compute_node_data_from_events(all_events)
         final_status = "COMPLETED" if success else "FAILED"
         
+        workspace_folder_url = (
+            workspace_folder_url_from_event
+            or _build_workspace_folder_url(output_dir_databricks)
+        )
+
         update_execution(
             execution_id,
             status=final_status,
             logs=all_events,
             notebooks=notebooks,
-            workspace_folder=output_dir_databricks,
+            workspace_folder=workspace_folder_url,
+            rubric_url=rubric_url_from_event or None,
+            rubric_filename=rubric_filename_from_event or None,
             error_message=error_message,
             node_statuses=node_statuses,
             node_logs=node_logs,

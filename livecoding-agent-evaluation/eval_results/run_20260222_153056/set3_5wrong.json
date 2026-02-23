@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate submitted substantive work for only 2 out of 8 questions across all sections, achieving a combined score of approximately 50 out of 300 possible points. The SQL section was the only area with any demonstrated competency, while the Python and Spark sections were entirely unanswered. The candidate is not ready for the role based on this assessment.",
+    "Pros/Strengths": "In the two attempted SQL questions, the candidate demonstrated conceptual understanding of CTEs, LEFT JOINs for handling missing data, COALESCE for NULL handling, and window functions including RANK() and nested aggregate window expressions. These partial answers suggest some foundational SQL knowledge that could be developed further.",
+    "Cons/Weaknesses": "The most critical issue is that 6 out of 8 questions were left unanswered or contained intentionally removed/broken code, leaving no evidence of Python programming ability or Spark optimization knowledge. Even in the two attempted SQL questions, both contained execution-blocking errors \u2014 a syntax typo ('SELEC') and an invalid same-clause alias reference \u2014 indicating insufficient attention to detail. The submission pattern suggests either severe time management issues or a deliberately incomplete submission."
+  },
+  "finalScore": 15.0,
+  "sectionResults": {
+    "SQL": 50.0,
+    "Spark": 0.0,
+    "Python": 0.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Department average and filters. Correct department average calculation (15 pts), Filter salary > dept avg AND hire_date < 2023 (15 pts)",
+        "Comments": "No SQL code was submitted for this question. Only a markdown cell stating 'Answer removed intentionally' was present."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Correct counts per tier handling NULLs (15 pts), Correct ratio returns/orders (10 pts), All 4 required columns (5 pts)",
+        "Comments": "The logic is entirely correct: CTE approach with order_counts and return_counts, LEFT JOIN to handle tiers with no returns, COALESCE for NULL handling, and all 4 columns present. However, there is a syntax error ('SELEC' instead of 'SELECT') that would prevent execution. Deducting 5 points for the syntax error that makes the query non-executable."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Total spending per customer and rank within tier (15 pts), Tier average & difference from average (20 pts), All 5 required columns (5 pts)",
+        "Comments": "The candidate correctly computes sum(amount) grouped by tier and customer_id, and uses RANK() window function for ranking (15 pts). The tier average using avg(sum(amount)) over (partition by tier) is conceptually correct, but the difference expression 'sum(amount) - the_avg' references a column alias ('the_avg') in the same SELECT clause, which would cause an error in Spark SQL (10/20 pts). Column names do not match required names (total_spent, tier_rank, diff_from_tier_avg) \u2014 missing proper aliases (0/5 pts)."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Identify bottlenecks; replace Python UDFs and inefficient DF creation.",
+        "Comments": "No answer provided. The markdown cell contains 'Answer removed intentionally (wrong-1)' and there are no code cells with a valid solution between Q1 and Q2."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain schema inference overhead; apply explicit nested schema.",
+        "Comments": "No valid answer provided. The cells between Q2 and Q3 contain intentionally broken code ('this_is_invalid =') and comments indicating answers were removed. No schema definition or explanation is present."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "BNLJ due to OR; optimize to equi-joins + union or common key.",
+        "Comments": "No answer provided. The markdown cell states 'Answer removed intentionally (wrong-5)' and the only code cell references an undefined 'optimized_result' variable with no optimization logic."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Parse 'key=value' strings to list of dicts. Requires string parsing logic (15), dictionary creation (12), and correct return structure (3).",
+        "Comments": "The candidate calls parse_key_value_logs() but never defines this function. No parsing logic is implemented anywhere in the notebook."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Find all pairs that sum to target (unique, sorted). Requires pair-finding logic (15), unique pairs (10), and sorted ascending tuples (5).",
+        "Comments": "No code or implementation provided. The answer was intentionally removed."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Balanced parentheses validation. Requires tracking opening/closing (20), handling early closing (15), and final boolean validation (5).",
+        "Comments": "No code or implementation provided. The answer was intentionally removed."
+      }
+    ]
+  }
+}

@@ -106,14 +106,16 @@ class LiveCodingAgent:
                     retry_count=final_state["spark"]["retry_count"],
                 )
                 
-                notebooks = exporter.export_all(
+                notebooks, _metadata_csv, rubric_json = exporter.export_all(
                     schema=final_state["dataset_schema"],
                     sql_output=sql_output,
                     python_output=python_output,
                     spark_output=spark_output,
                 )
                 
-                written_paths = exporter.write_notebooks(notebooks)
+                written_paths = exporter.write_notebooks(
+                    notebooks, rubric_json=rubric_json,
+                )
                 
                 return {
                     "success": final_state.get("success", False),

@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates strong coding proficiency across SQL (98/100) and Python (100/100), with clean, efficient, and well-structured solutions, but shows a notable gap in Spark (63/100) due to inability to explain underlying optimization concepts despite implementing correct code fixes. Overall technical ability is solid at approximately 87%, with the candidate well-prepared for SQL and Python tasks but needing deeper understanding of distributed computing fundamentals. The candidate is likely ready for the role with targeted improvement in articulating Spark performance concepts.",
+    "Pros/Strengths": "Excellent command of SQL (CTEs, window functions, complex JOINs) and Python (Pythonic idioms, optimal O(n) algorithms, set-based logic), consistently producing clean and readable code across all sections. Demonstrated depth of knowledge by providing multiple solution approaches in both SQL Q3 and Python Q1. Spark optimization implementations were directionally correct \u2014 replacing UDFs with native functions, defining explicit schemas, and splitting OR-joins into equi-joins with broadcast hints.",
+    "Cons/Weaknesses": "Critical gap in explaining distributed computing concepts: lost ~30 points in Spark for not articulating why UDF serialization is costly, why schema inference requires full data scans, and why BroadcastNestedLoopJoin creates cartesian products \u2014 suggesting pattern-matching rather than deep understanding. Minor SQL issue with incomplete NULL handling (COALESCE not applied to total_returns column in Q2). The disconnect between being able to code optimizations but not explain them raises concerns about the candidate's ability to diagnose novel performance issues in production Spark environments."
+  },
+  "finalScore": 85.0,
+  "sectionResults": {
+    "SQL": 98.0,
+    "Spark": 63.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Correct department average calculation (15 pts) + Filter salary > dept avg AND hire_date < 2023 (15 pts)",
+        "Comments": "Excellent solution. CTE correctly computes department averages, JOIN and WHERE clause properly filter for salary above department average and hire date before 2023. All required columns returned via e.*."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 28.0,
+        "gradingCriteria": "Correct counts per tier handling NULLs (15 pts) + Correct ratio returns/orders (10 pts) + All 4 required columns (5 pts)",
+        "Comments": "Good approach with two CTEs and LEFT JOIN. NULL handling for return_rate via COALESCE is correct. Minor issue: total_returns will show NULL instead of 0 for tiers with no returns (Silver) since COALESCE is only applied to the ratio, not the total_returns column itself. All 4 required columns are present. Deducting 2 points for incomplete NULL handling on total_returns."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Total spending per customer and rank within tier (15 pts) + Tier average & difference from average (20 pts) + All 5 required columns (5 pts)",
+        "Comments": "Solution 1 is excellent. Correctly uses window functions over aggregates: RANK() for tier ranking and AVG(SUM(amount)) for tier average. The difference calculation is correct. All 5 required columns are present. Nice ordering by tier priority. Solution 2 has a potential alias reference issue but Solution 1 is fully correct."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 23.0,
+        "gradingCriteria": "Identify bottlenecks (UDF serialization, inefficient DF creation) and replace with native Spark functions",
+        "Comments": "Candidate correctly replaced the UDF with native Spark expression `col('value') ** 2` and used efficient DF creation with spark.range(). Minor deduction for minimal explanation of the bottleneck \u2014 only a brief comment 'Inbuilt functions instead of udf' rather than a clear identification of UDF serialization overhead and data movement costs."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 15.0,
+        "gradingCriteria": "Explain schema inference overhead; apply explicit nested schema",
+        "Comments": "Candidate correctly defined an explicit nested schema with StructType and ArrayType and applied it using .schema(schema).json(path). However, there is no explanation of why schema inference is slow (it requires a full scan of the data to infer types). Missing the 10 points for explanation."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Explain BNLJ cartesian product impact; optimize to equi-joins + union; maintain same logical output",
+        "Comments": "No written explanation of why BroadcastNestedLoopJoin is a bottleneck (0/20 for explanation). The optimization approach of splitting OR-based join into two equi-joins (on 'key' and 'id') with union is the correct strategy and uses broadcast hints appropriately (18/20). The left_anti approach to avoid duplicates is reasonable but may have edge-case differences from the original query (7/10 for logical equivalence)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "String parsing logic (15), Dictionary creation with correct mapping (12), Return correct structure - list of dicts (3)",
+        "Comments": "Excellent solution. The candidate provided three progressively more Pythonic implementations. The final version using dict() with a generator expression and split('=', 1) is clean and correct. Handles all test cases properly."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Pair-finding logic (15), Return only unique pairs (10), Pairs sorted ascending as tuples (5)",
+        "Comments": "Efficient O(n) solution using two sets. The seen set tracks visited numbers, the res set ensures uniqueness. tuple(sorted(...)) ensures each pair is in ascending order. All criteria fully met."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Track opening/closing correctly (20), Handle early closing ')' (15), Final validation returns correct boolean (5)",
+        "Comments": "Clean counter-based approach. Correctly increments/decrements for '(' and ')' respectively. The early return on bal < 0 properly handles premature closing parentheses. Final check bal == 0 ensures all opened parentheses are closed."
+      }
+    ]
+  }
+}

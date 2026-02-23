@@ -1,0 +1,105 @@
+{
+    "SQL": {
+        "1": {
+        "Points": 30,
+        "Grading Criteria": {
+            "Summary": "Department average and filters.",
+            "Partial_marking": [
+            { "points": 15, "summary": "Correct department average calculation" },
+            { "points": 15, "summary": "Filter salary > dept avg AND hire_date < 2023" }
+            ]
+        }
+        },
+        "2": {
+        "Points": 30,
+        "Grading Criteria": {
+            "Summary": "Orders vs returns per tier; return rate.",
+            "Partial_marking": [
+            { "points": 15, "summary": "Correct counts per tier (handle NULLs)" },
+            { "points": 10, "summary": "Correct ratio (returns/orders)" },
+            { "points": 5, "summary": "All 4 required columns" }
+            ]
+        }
+        },
+        "3": {
+        "Points": 40,
+        "Grading Criteria": {
+            "Summary": "Total spending & ranking; tier average & difference.",
+            "Partial_marking": [
+            { "points": 15, "summary": "Total spending per customer and rank within tier" },
+            { "points": 20, "summary": "Tier average & difference from average" },
+            { "points": 5, "summary": "All 5 required columns" }
+            ]
+        }
+        }
+    },
+    "Python": {
+        "1": {
+        "Points": 30,
+        "Grading Criteria": {
+            "Summary": "Parse 'key=value' strings to list of dicts.",
+            "Partial_marking": [
+            { "points": 15, "summary": "String parsing logic" },
+            { "points": 12, "summary": "Dictionary creation with correct mapping" },
+            { "points": 3, "summary": "Return correct structure (list of dicts)" }
+            ]
+        }
+        },
+        "2": {
+        "Points": 30,
+        "Grading Criteria": {
+            "Summary": "Find all pairs that sum to target (unique, sorted).",
+            "Partial_marking": [
+            { "points": 15, "summary": "Pair-finding logic" },
+            { "points": 10, "summary": "Return only unique pairs" },
+            { "points": 5, "summary": "Pairs sorted ascending as tuples" }
+            ]
+        }
+        },
+        "3": {
+        "Points": 40,
+        "Grading Criteria": {
+            "Summary": "Balanced parentheses validation.",
+            "Partial_marking": [
+            { "points": 20, "summary": "Track opening/closing correctly" },
+            { "points": 15, "summary": "Handle early closing ')'" },
+            { "points": 5, "summary": "Final validation returns correct boolean" }
+            ]
+        }
+        }
+    },
+    "Spark": {
+        "1": {
+        "Points": 25,
+        "Grading Criteria": {
+            "Summary": "Identify bottlenecks; replace Python UDFs and inefficient DF creation.",
+            "Partial_marking": [
+            { "points": 10, "summary": "Identify UDF serialization and inefficient DF creation" },
+            { "points": 15, "summary": "Use native Spark functions" }
+            ]
+        }
+        },
+        "2": {
+        "Points": 25,
+        "Grading Criteria": {
+            "Summary": "Explain schema inference overhead; apply explicit nested schema.",
+            "Partial_marking": [
+            { "points": 10, "summary": "Explain why inference is slow (full scan)" },
+            { "points": 10, "summary": "Define explicit nested StructType/ArrayType" },
+            { "points": 5, "summary": "Apply schema before read (.schema().json())" }
+            ]
+        }
+        },
+        "3": {
+        "Points": 50,
+        "Grading Criteria": {
+            "Summary": "BNLJ due to OR; optimize to equi-joins + union or common key.",
+            "Partial_marking": [
+            { "points": 20, "summary": "Explain cartesian product & impact" },
+            { "points": 20, "summary": "Optimization implementation" },
+            { "points": 10, "summary": "Same logical output as original" }
+            ]
+        }
+        }
+    }
+}

@@ -103,7 +103,7 @@ class TestFullPipelineExport:
         
         # Export
         exporter = NotebookExporter(output_dir=temp_output_dir)
-        notebooks, metadata_csv = exporter.export_all(
+        notebooks, metadata_csv, rubric_json = exporter.export_all(
             sample_dataset_schema,
             sql_output,
             python_output,
@@ -117,6 +117,9 @@ class TestFullPipelineExport:
         assert len(metadata_csv) > 0
         assert "section" in metadata_csv
         assert "SQL" in metadata_csv
+        
+        # Verify rubric JSON
+        assert len(rubric_json) > 0
         assert "Python" in metadata_csv
 
     def test_write_notebooks_creates_files(
@@ -189,15 +192,17 @@ class TestFullPipelineExport:
         )
         
         exporter = NotebookExporter(output_dir=temp_output_dir)
-        notebooks, metadata_csv = exporter.export_all(
+        notebooks, metadata_csv, rubric_json = exporter.export_all(
             sample_dataset_schema,
             section,
             SectionOutput(section_name="Python", questions=[], validation_passed=True, retry_count=0),
             SectionOutput(section_name="Spark", questions=[], validation_passed=True, retry_count=0),
         )
         
-        # Write including CSV
-        paths = exporter.write_notebooks(notebooks, domain="test", metadata_csv=metadata_csv)
+        # Write including CSV and rubric JSON
+        paths = exporter.write_notebooks(
+            notebooks, domain="test", metadata_csv=metadata_csv, rubric_json=rubric_json,
+        )
         
         # Check CSV file exists
         csv_path = temp_output_dir / "test" / "questions_metadata.csv"

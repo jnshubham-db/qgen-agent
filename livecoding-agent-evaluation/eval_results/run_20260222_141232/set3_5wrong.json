@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate's submission is overwhelmingly incomplete, with valid attempts made only in the SQL section (40/100) while Python and Spark sections scored 0/100 each. The overall performance of approximately 13% across all sections indicates the candidate is not ready for a data engineering role requiring proficiency in these three areas. The submission appears to be largely abandoned or intentionally stripped of answers.",
+    "Pros/Strengths": "In the SQL section, the candidate demonstrated conceptual understanding of CTEs, LEFT JOINs with COALESCE for NULL handling, and window functions including RANK() and nested aggregate-window patterns like avg(sum(amount)) OVER(). These partial answers suggest some foundational SQL knowledge that could be built upon with further practice.",
+    "Cons/Weaknesses": "Five out of nine total questions across all sections were completely unanswered, and the remaining Python and Spark questions contained only placeholder or intentionally broken code, demonstrating zero evidence of Python programming or Spark optimization skills. Even in SQL where partial work was shown, execution-blocking errors such as typos ('SELEC') and invalid same-level alias references indicate insufficient testing discipline. The absence of any Spark optimization knowledge (UDF replacement, schema inference, join strategies) is a critical gap for a data engineering position."
+  },
+  "finalScore": 12.0,
+  "sectionResults": {
+    "SQL": 40.0,
+    "Spark": 0.0,
+    "Python": 0.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Department average and filters. Partial: 15 for correct dept avg, 15 for filter conditions.",
+        "Comments": "No SQL code was provided. The answer was intentionally removed/left blank. 0 points awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Correct counts per tier handling NULLs (15), correct ratio (10), all 4 required columns (5).",
+        "Comments": "The logic is correct: separate CTEs for order and return counts, LEFT JOIN with COALESCE for NULL handling, correct ratio formula, and all 4 columns present. However, there is a critical syntax error ('SELEC' instead of 'SELECT') that would prevent execution. Deducting ~10 points for the syntax error. Conceptual logic earns partial credit."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Total spending per customer and rank within tier (15), tier average & difference (20), all 5 required columns (5).",
+        "Comments": "The SQL demonstrates correct logic for total spending (sum(amount)) and ranking (rank() over partition by tier). The tier average using avg(sum(amount)) over (partition by tier) is conceptually correct. However, 'sum(amount) - the_avg' references a column alias from the same SELECT level, which is invalid in Spark SQL and would cause an error. Additionally, none of the 5 required column names are properly aliased (total_spent, tier_rank, diff_from_tier_avg are missing). Awarding 15 for spending+rank concept and 5 partial for tier average concept, 0 for columns."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Identify bottlenecks; replace Python UDFs and inefficient DF creation.",
+        "Comments": "No answer provided. The notebook contains only 'Answer removed intentionally (wrong-1)' with no code or explanation addressing UDF serialization or native Spark function replacements."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain schema inference overhead; apply explicit nested schema.",
+        "Comments": "No valid answer provided. The notebook contains 'Intentionally broken answer (wrong-2)' and 'this_is_invalid =' which is syntactically invalid. No explanation of schema inference overhead, no explicit StructType/ArrayType definition, and no schema application before read."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "BNLJ due to OR; optimize to equi-joins + union or common key.",
+        "Comments": "No answer provided. The notebook contains only 'Answer removed intentionally (wrong-5)' with no explanation of BroadcastNestedLoopJoin, no optimization implementation, and no working code. The `optimized_result.count()` call would fail as the variable is never defined."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Parse 'key=value' strings to list of dicts. Requires string parsing logic (15), dictionary creation (12), and correct return structure (3).",
+        "Comments": "No working solution provided. The markdown contains intentionally broken syntax ('this_is_invalid =') and the code cell references an undefined function 'parse_key_value_logs'. The answer was explicitly removed."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Find all pairs that sum to target (unique, sorted). Requires pair-finding logic (15), unique pairs (10), and sorted ascending tuples (5).",
+        "Comments": "No solution provided. The answer was explicitly removed ('Answer removed intentionally (wrong-5)')."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Balanced parentheses validation. Requires tracking opening/closing (20), handling early closing (15), and final validation returning correct boolean (5).",
+        "Comments": "No solution provided. The answer was explicitly removed ('Answer removed intentionally (wrong-3)')."
+      }
+    ]
+  }
+}

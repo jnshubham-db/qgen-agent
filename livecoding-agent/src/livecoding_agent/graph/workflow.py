@@ -226,16 +226,18 @@ def _build_output(
     schema = final_state["dataset_schema"] or default_schema
     domain = schema.domain or "default"
     
-    # Get metadata CSV from state
+    # Get metadata CSV and rubric JSON from state
     metadata_csv = final_state.get("metadata_csv", "")
+    rubric_json = final_state.get("rubric_json", "")
 
-    # Write notebooks to disk with domain folder and metadata CSV (CUJ requirement)
+    # Write notebooks to disk with domain folder, metadata CSV, and rubric JSON
     exporter = NotebookExporter(output_dir=Path(output_dir))
     if final_state["notebooks"]:
         exporter.write_notebooks(
             final_state["notebooks"],
             domain=domain,
             metadata_csv=metadata_csv,
+            rubric_json=rubric_json,
         )
         
         # Upload to Databricks workspace if path is configured
@@ -247,6 +249,7 @@ def _build_output(
                     databricks_path=output_dir_databricks,
                     domain=domain,
                     metadata_csv=metadata_csv,
+                    rubric_json=rubric_json,
                 )
             except Exception as e:
                 log_info(f"⚠️ Failed to upload to Databricks: {e}")

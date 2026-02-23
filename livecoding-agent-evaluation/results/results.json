@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates partial technical competency in Spark and Python but completely failed the SQL section with no code submitted. This represents a critical gap for a data engineering role where SQL proficiency is fundamental. Overall readiness for the role is questionable given the 0% SQL score and only ~50% in other sections.",
+    "Pros/Strengths": "Shows understanding of Spark optimization concepts including broadcast joins, predicate pushdown, and efficient file reading patterns. Demonstrates solid grasp of Python recursion with proper base case handling. Code is generally readable with reasonable variable naming conventions.",
+    "Cons/Weaknesses": "Complete absence of SQL solutions is a major red flag - no demonstration of JOINs, window functions, or basic query writing. Attention to detail is lacking across all sections with bugs (Python Q3 iteration error), incomplete implementations (Spark UDF not replaced), and missed requirements (Python Q1 unique characters). Code quality issues including syntax errors in Spark suggest insufficient testing before submission."
+  },
+  "finalScore": 42.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 66.68,
+    "Python": 50.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Filters/Joins: free plan users watching multiple days \u2014 no partial credit.",
+        "Comments": "No solution provided. The candidate left only a placeholder comment '-- Code here' without writing any SQL query to filter Free plan users and count distinct viewing days."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Window function: most recent content per user \u2014 no partial credit.",
+        "Comments": "No solution provided. The candidate left only a placeholder comment '-- Code here' without writing any SQL query using window functions to identify the most recent content per user."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Window functions + subqueries: most watching users. Partial marks: 20 for window function and grouping, 20 for correct solution.",
+        "Comments": "No solution provided. The candidate left only a placeholder comment '-- Code here' without writing any SQL query. No points awarded for either partial marking criterion (window function usage or correct solution)."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explicit schema instead of inferSchema",
+        "Comments": "Candidate still uses inferSchema=True. No explicit schema defined for the CSV read operation."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Read directory/array of file paths vs multiple union()",
+        "Comments": "Candidate correctly uses glob pattern '/databricks-datasets/airlines/part-000[0,2,3,4]' instead of multiple union() calls."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove coalesce",
+        "Comments": "Candidate still has df.coalesce(1) which reduces parallelism and is a performance anti-pattern."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Use withColumns/select() vs multiple withColumn()",
+        "Comments": "Candidate uses multiple chained withColumn() calls instead of consolidating with withColumns() or select()."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Avoid UDFs",
+        "Comments": "Candidate defines and uses a Python UDF (delay_label). They noted to replace with CASE WHEN but didn't implement it."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast join for small lookup tables",
+        "Comments": "Correctly uses broadcast(carrier_lookup) for the small lookup table join."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Filter before join (predicate pushdown)",
+        "Comments": "Correctly filters df with DepDelay > 10 before performing the join operation."
+      },
+      {
+        "questionNumber": 8,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Remove unnecessary repartition while write",
+        "Comments": "No unnecessary repartition before write operation (though write syntax has errors)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Mask word except first and last character (20 pts), Add masking for unique characters (10 pts)",
+        "Comments": "Solution correctly masks all characters except first and last, earning 20 points. However, it fails to preserve characters that appear only once in the string (e.g., 'l' in 'apple', 'e' in 'hello'). Missing the unique character logic costs 10 points."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Sum of first n natural numbers \u2014 full credit for correct solution",
+        "Comments": "Excellent recursive implementation. Base case correctly handles n<=0, and the recursive call properly accumulates the sum. sum_natural(5) correctly returns 15. Bonus points for using recursion as suggested."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Suggest sorting (10 pts), Correct output (30 pts)",
+        "Comments": "Critical bug in code: 'number_set.add(lst[i])' should be 'number_set.add(i)' since the for loop iterates over elements, not indices. This causes incorrect behavior. No sorting approach used. The function would not produce the expected output {(0, 5), (1, 4), (2, 3)}."
+      }
+    ]
+  }
+}
