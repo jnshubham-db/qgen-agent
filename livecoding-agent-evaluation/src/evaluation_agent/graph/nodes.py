@@ -14,10 +14,11 @@ from typing import Any
 
 from ..config import get_workspace_client
 from ..dspy_streaming import wrap_dspy_module
-from ..logger import log_debug, log_error, log_info, log_section_header, log_step
-from ..models import EvaluationConfig, Rubric, RubricSection
+from ..logger import log_error, log_info, log_section_header, log_step
+from ..models import EvaluationConfig, Rubric
 from ..modules.evaluator import (
-    SECTION_EVALUATORS,
+    SECTION_SIGNATURES,
+    SectionEvaluator,
     EvaluationJudge,
     EvaluationSummarizer,
 )
@@ -26,6 +27,7 @@ from .state import EvaluationState
 
 EVALUATION_QUESTIONS = json.dumps(["Overall feedback", "Pros/Strengths", "Cons/Weaknesses"])
 
+# Python and Scala are mutually exclusive, so the active weights always sum to 1.0
 SECTION_WEIGHTS = {
     "SQL": 0.30,
     "Python": 0.30,
@@ -33,13 +35,37 @@ SECTION_WEIGHTS = {
     "Spark": 0.40,
 }
 
-# Mapping of notebook filename patterns to section names
 NOTEBOOK_SECTION_PATTERNS = {
     r"(?i)01.*sql": "SQL",
     r"(?i)02.*python": "Python",
     r"(?i)03.*(?:spark|optimization)": "Spark",
     r"(?i)0[23].*scala": "Scala",
 }
+
+
+def _compute_section_scores(rubric_result: list[dict]) -> tuple[float, float]:
+    """Compute (total_obtained, total_max) from rubric result items, clamping points to [0, max]."""
+    total_obtained = sum(
+        min(max(item.get("ObtainedPoints", 0), 0), item.get("MaxPoints", 0))
+        for item in rubric_result
+    )
+    total_max = sum(item.get("MaxPoints", 0) for item in rubric_result)
+    return total_obtained, total_max
+
+
+def _section_error_result(section_name: str, error_msg: str) -> dict:
+    """Build a standard error return dict for a failed section evaluation.
+
+    Only sets the error inside the section state — the top-level ``error``
+    key is intentionally omitted because parallel branches would collide on
+    it.  The ``check_eval_results`` gate sets a top-level error after all
+    branches have converged.
+    """
+    return {
+        section_name.lower(): {"completed": True, "error": error_msg},
+        "completed_sections": [section_name],
+        "success": False,
+    }
 
 
 def upload_dbc(state: EvaluationState) -> dict:
@@ -115,14 +141,12 @@ def map_notebooks(state: EvaluationState) -> dict:
                         log_info(f"  Mapped: {name} → {section}")
                         break
 
-            # Parse rubric to determine active sections
             with open(config.rubric_file_path) as f:
                 rubric_data = json.load(f)
 
             rubric = Rubric.from_dict(rubric_data)
             rubric_sections = list(rubric.sections.keys())
 
-            # Active sections = intersection of rubric sections and found notebooks
             active_sections = [s for s in rubric_sections if s in notebook_map]
             log_info(f"Active sections: {active_sections}")
 
@@ -227,32 +251,16 @@ def _run_section_evaluation(state: EvaluationState, section_name: str) -> dict:
             error_msg = f"{section_name}: Missing notebook or rubric content"
             log_info(f"  {error_msg}")
             emitter.emit_node_error(f"evaluate_{section_key}", error_msg)
-            return {
-                section_key: {
-                    "completed": True,
-                    "error": error_msg,
-                },
-                "completed_sections": [section_name],
-                "error": error_msg,
-                "success": False,
-            }
+            return _section_error_result(section_name, error_msg)
 
-        evaluator_cls = SECTION_EVALUATORS.get(section_name)
-        if evaluator_cls is None:
-            error_msg = f"No evaluator for section {section_name}"
+        signature = SECTION_SIGNATURES.get(section_name)
+        if signature is None:
+            error_msg = f"No evaluator signature for section {section_name}"
             log_error(f"  {error_msg}")
             emitter.emit_node_error(f"evaluate_{section_key}", error_msg)
-            return {
-                section_key: {
-                    "completed": True,
-                    "error": error_msg,
-                },
-                "completed_sections": [section_name],
-                "error": error_msg,
-                "success": False,
-            }
+            return _section_error_result(section_name, error_msg)
 
-        evaluator = wrap_dspy_module(evaluator_cls())
+        evaluator = wrap_dspy_module(SectionEvaluator(signature))
         judge = wrap_dspy_module(EvaluationJudge())
         max_retries = config.max_judge_retries
         comments = ""
@@ -266,7 +274,6 @@ def _run_section_evaluation(state: EvaluationState, section_name: str) -> dict:
         eval_result_parsed: dict = {}
 
         for attempt in range(1, max_retries + 1):
-            # --- Evaluate ---
             log_step(f"Evaluating (attempt {attempt}/{max_retries})", section=section_name, status="started")
             try:
                 eval_pred = evaluator(
@@ -282,17 +289,8 @@ def _run_section_evaluation(state: EvaluationState, section_name: str) -> dict:
                 error_msg = f"{section_name} evaluation failed: {e}"
                 log_error(f"  {error_msg}")
                 emitter.emit_node_error(f"evaluate_{section_key}", str(e))
-                return {
-                    section_key: {
-                        "completed": True,
-                        "error": error_msg,
-                    },
-                    "completed_sections": [section_name],
-                    "error": error_msg,
-                    "success": False,
-                }
+                return _section_error_result(section_name, error_msg)
 
-            # --- Parse and validate rubric_result ---
             try:
                 rubric_result_parsed = json.loads(rubric_result_str)
                 eval_result_parsed = json.loads(eval_result_str)
@@ -319,14 +317,9 @@ def _run_section_evaluation(state: EvaluationState, section_name: str) -> dict:
                 )
                 continue
 
-            total_obtained = sum(
-                min(max(item.get("ObtainedPoints", 0), 0), item.get("MaxPoints", 0))
-                for item in rubric_result_parsed
-            )
-            total_max = sum(item.get("MaxPoints", 0) for item in rubric_result_parsed)
+            total_obtained, total_max = _compute_section_scores(rubric_result_parsed)
             emitter.emit_evaluation_result(section_name, total_obtained, total_max)
 
-            # --- Judge ---
             log_step(f"Judging evaluation (attempt {attempt})", section=section_name, status="started")
             emitter.emit_judge_start(section_name, attempt)
 
@@ -362,15 +355,7 @@ def _run_section_evaluation(state: EvaluationState, section_name: str) -> dict:
             error_msg = f"{section_name}: All {max_retries} attempts failed to produce valid JSON"
             log_error(f"  {error_msg}")
             emitter.emit_node_error(f"evaluate_{section_key}", error_msg)
-            return {
-                section_key: {
-                    "completed": True,
-                    "error": error_msg,
-                },
-                "completed_sections": [section_name],
-                "error": error_msg,
-                "success": False,
-            }
+            return _section_error_result(section_name, error_msg)
 
         for item in rubric_result_parsed:
             item["ObtainedPoints"] = min(
@@ -394,32 +379,21 @@ def _run_section_evaluation(state: EvaluationState, section_name: str) -> dict:
         }
 
 
-def run_sql_evaluation(state: EvaluationState) -> dict:
-    """Parallel branch: evaluate SQL section."""
-    if "SQL" not in state.get("active_sections", []):
-        return {"sql": {"completed": True}, "completed_sections": ["SQL"]}
-    return _run_section_evaluation(state, "SQL")
+def _make_section_runner(section_name: str):
+    """Create a parallel branch function for a given section."""
+    def run(state: EvaluationState) -> dict:
+        if section_name not in state.get("active_sections", []):
+            return {section_name.lower(): {"completed": True}, "completed_sections": [section_name]}
+        return _run_section_evaluation(state, section_name)
+    run.__name__ = f"run_{section_name.lower()}_evaluation"
+    run.__doc__ = f"Parallel branch: evaluate {section_name} section."
+    return run
 
 
-def run_python_evaluation(state: EvaluationState) -> dict:
-    """Parallel branch: evaluate Python section."""
-    if "Python" not in state.get("active_sections", []):
-        return {"python": {"completed": True}, "completed_sections": ["Python"]}
-    return _run_section_evaluation(state, "Python")
-
-
-def run_scala_evaluation(state: EvaluationState) -> dict:
-    """Parallel branch: evaluate Scala section."""
-    if "Scala" not in state.get("active_sections", []):
-        return {"scala": {"completed": True}, "completed_sections": ["Scala"]}
-    return _run_section_evaluation(state, "Scala")
-
-
-def run_spark_evaluation(state: EvaluationState) -> dict:
-    """Parallel branch: evaluate Spark section."""
-    if "Spark" not in state.get("active_sections", []):
-        return {"spark": {"completed": True}, "completed_sections": ["Spark"]}
-    return _run_section_evaluation(state, "Spark")
+run_sql_evaluation = _make_section_runner("SQL")
+run_python_evaluation = _make_section_runner("Python")
+run_scala_evaluation = _make_section_runner("Scala")
+run_spark_evaluation = _make_section_runner("Spark")
 
 
 def summarize(state: EvaluationState) -> dict:
@@ -434,17 +408,10 @@ def summarize(state: EvaluationState) -> dict:
         eval_data: dict[str, Any] = {}
 
         for section in active_sections:
-            section_key = section.lower()
-            section_state = state[section_key]
-
+            section_state = state[section.lower()]
             rubric_result = section_state.get("rubric_result", [])
             eval_result = section_state.get("evaluation_result", {})
-
-            total_obtained = sum(
-                min(max(item.get("ObtainedPoints", 0), 0), item.get("MaxPoints", 0))
-                for item in rubric_result
-            )
-            total_max = sum(item.get("MaxPoints", 0) for item in rubric_result)
+            total_obtained, total_max = _compute_section_scores(rubric_result)
 
             eval_data[section] = {
                 "rubric_result": rubric_result,
@@ -452,7 +419,6 @@ def summarize(state: EvaluationState) -> dict:
                 "score": f"{total_obtained}/{total_max}",
             }
 
-        # Call the summary LLM
         try:
             summarizer = wrap_dspy_module(EvaluationSummarizer())
             summary_pred = summarizer(evaluation_results=json.dumps(eval_data, indent=2))
@@ -496,16 +462,11 @@ def calculate_score(state: EvaluationState) -> dict:
         weighted_sum = 0.0
 
         for section in active_sections:
-            section_key = section.lower()
-            section_state = state[section_key]
+            section_state = state[section.lower()]
             rubric_result = section_state.get("rubric_result", [])
             rubric_result_all[section] = rubric_result
 
-            total_obtained = sum(
-                min(max(item.get("ObtainedPoints", 0), 0), item.get("MaxPoints", 0))
-                for item in rubric_result
-            )
-            total_max = sum(item.get("MaxPoints", 0) for item in rubric_result)
+            total_obtained, total_max = _compute_section_scores(rubric_result)
             section_score = round(min(total_obtained, 100.0), 2)
 
             section_results[section] = section_score
@@ -527,16 +488,10 @@ def calculate_score(state: EvaluationState) -> dict:
 
         section_evaluations: dict[str, Any] = {}
         for section in active_sections:
-            section_key = section.lower()
-            section_state = state[section_key]
+            section_state = state[section.lower()]
             rubric_result = section_state.get("rubric_result", [])
             eval_result = section_state.get("evaluation_result", {})
-
-            s_obtained = sum(
-                min(max(item.get("ObtainedPoints", 0), 0), item.get("MaxPoints", 0))
-                for item in rubric_result
-            )
-            s_max = sum(item.get("MaxPoints", 0) for item in rubric_result)
+            s_obtained, s_max = _compute_section_scores(rubric_result)
 
             section_evaluations[section] = {
                 "rubric_result": rubric_result,

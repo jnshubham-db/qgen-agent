@@ -32,3 +32,8 @@ TESTING_GUIDE.md
 __dist__/
 __pycache__/
 eval_history/
+results/
+generate_eval_doc.py
+generate_merged_doc.py
+read_doc.py
+Updates.md

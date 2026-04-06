@@ -30,6 +30,7 @@ import { ReactFlowGraph, LogPanel, type AgentConfig, type NodeStatus, type Strea
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatDuration, formatTimestamp, getNodeLabel } from "@/lib/utils";
 
 interface NotebookEntry {
   filename: string;
@@ -52,53 +53,6 @@ interface ExecutionHistory {
   logs: StreamingEvent[];
   node_statuses: Record<string, string>;
   node_logs: Record<string, StreamingEvent[]>;
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}m ${secs}s`;
-}
-
-function formatTimestamp(timestamp: string): string {
-  return new Date(timestamp).toLocaleString();
-}
-
-function getNodeLabel(nodeId: string): string {
-  const labels: Record<string, string> = {
-    start: "Start",
-    gen_dataset: "Generate Dataset",
-    val_dataset: "Validate Dataset",
-    check_dataset: "Check Dataset",
-    fix_dataset: "Fix Dataset",
-    fork: "Parallel Split",
-    gen_sql: "Gen SQL",
-    val_sql: "Validate SQL",
-    check_sql: "Check SQL",
-    fix_sql: "Fix SQL",
-    export_sql: "Export SQL",
-    gen_py: "Gen Python",
-    val_py: "Validate Python",
-    check_py: "Check Python",
-    fix_py: "Fix Python",
-    export_py: "Export Python",
-    gen_spark: "Gen Spark",
-    val_spark: "Validate Spark",
-    check_spark: "Check Spark",
-    fix_spark: "Fix Spark",
-    export_spark: "Export Spark",
-    consolidate: "Consolidate",
-    end: "Finish",
-  };
-
-  if (nodeId.match(/^(sql|py|spark)_q\d+$/)) {
-    const [section, qNum] = nodeId.split('_q');
-    const sectionName = section === 'py' ? 'Python' : section.charAt(0).toUpperCase() + section.slice(1);
-    return `${sectionName} Question ${qNum}`;
-  }
-
-  return labels[nodeId] || nodeId;
 }
 
 const SECTION_META: Record<string, { label: string; icon: React.ComponentType<{ size?: number; className?: string }>; color: string }> = {

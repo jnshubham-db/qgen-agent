@@ -36,6 +36,8 @@ from .graph.workflow import run_agent
 from .models import AgentConfig, AgentOutput
 from .streaming import AgentEvent, EventEmitter, EventType, reset_emitter
 
+logger = logging.getLogger(__name__)
+
 
 # =============================================================================
 # Request/Response Models
@@ -225,11 +227,9 @@ def run_agent_with_events(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
-    # Startup
-    print("LiveCoding Agent Server starting...")
+    logger.info("LiveCoding Agent Server starting...")
     yield
-    # Shutdown
-    print("LiveCoding Agent Server shutting down...")
+    logger.info("LiveCoding Agent Server shutting down...")
 
 
 app = FastAPI(
@@ -269,7 +269,7 @@ async def health_check() -> HealthResponse:
 @app.post("/generate", response_model=GenerateResponse)
 async def generate_notebooks(request: GenerateRequest) -> GenerateResponse:
     """Generate interview notebooks (non-streaming).
-    
+
     Use WebSocket endpoint /ws/generate for real-time streaming of events.
     """
     try:
@@ -280,35 +280,22 @@ async def generate_notebooks(request: GenerateRequest) -> GenerateResponse:
             output_dir=request.output_dir,
             output_dir_databricks=request.output_dir_databricks,
         )
-        
+
+        sections = {}
+        for name, output in [("sql", result.sql_output), ("python", result.python_output), ("spark", result.spark_output)]:
+            sections[name] = {
+                "passed": output.validation_passed,
+                "questions": len(output.questions),
+                "retries": output.retry_count,
+            }
+
         return GenerateResponse(
             success=result.success,
             notebooks=[nb.filename for nb in result.notebooks],
-            sections={
-                "sql": {
-                    "passed": result.sql_output.validation_passed,
-                    "questions": len(result.sql_output.questions),
-                    "retries": result.sql_output.retry_count,
-                },
-                "python": {
-                    "passed": result.python_output.validation_passed,
-                    "questions": len(result.python_output.questions),
-                    "retries": result.python_output.retry_count,
-                },
-                "spark": {
-                    "passed": result.spark_output.validation_passed,
-                    "questions": len(result.spark_output.questions),
-                    "retries": result.spark_output.retry_count,
-                },
-            },
+            sections=sections,
         )
     except Exception as e:
-        return GenerateResponse(
-            success=False,
-            notebooks=[],
-            sections={},
-            error=str(e),
-        )
+        return GenerateResponse(success=False, notebooks=[], sections={}, error=str(e))
 
 
 @app.websocket("/ws/generate")

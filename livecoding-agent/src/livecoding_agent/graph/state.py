@@ -114,15 +114,22 @@ class AgentState(TypedDict):
     messages: Annotated[list, add_messages]
 
 
+def _empty_section() -> SectionState:
+    """Create an empty SectionState with default values."""
+    return SectionState(
+        questions=[],
+        validation_passed=False,
+        retry_count=0,
+        current_index=0,
+        error_messages=[],
+        completed=False,
+        section_metadata="",
+        section_rubric={},
+    )
+
+
 def create_initial_state(config: AgentConfig) -> AgentState:
-    """Create the initial state for the agent.
-
-    Args:
-        config: The agent configuration
-
-    Returns:
-        Initial AgentState
-    """
+    """Create the initial state for the agent."""
     return AgentState(
         config=config,
         dataset_schema=None,
@@ -130,42 +137,15 @@ def create_initial_state(config: AgentConfig) -> AgentState:
         dataset_retry_count=0,
         dataset_validation_passed=False,
         dataset_error=None,
-        sql=SectionState(
-            questions=[],
-            validation_passed=False,
-            retry_count=0,
-            current_index=0,
-            error_messages=[],
-            completed=False,
-            section_metadata="",
-            section_rubric={},
-        ),
-        python=SectionState(
-            questions=[],
-            validation_passed=False,
-            retry_count=0,
-            current_index=0,
-            error_messages=[],
-            completed=False,
-            section_metadata="",
-            section_rubric={},
-        ),
-        spark=SectionState(
-            questions=[],
-            validation_passed=False,
-            retry_count=0,
-            current_index=0,
-            error_messages=[],
-            completed=False,
-            section_metadata="",
-            section_rubric={},
-        ),
+        sql=_empty_section(),
+        python=_empty_section(),
+        spark=_empty_section(),
         notebooks=[],
         metadata_csv=None,
         rubric_json=None,
         current_section="dataset",
         completed_sections=[],
-        success=True,  # Start as True, any failure sets to False
+        success=True,
         error=None,
         messages=[],
     )

@@ -36,6 +36,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { getEvalNodeLabel } from '@/components/eval-workflow';
 import type { StreamingEvent, NodeStatus } from '@/components/workflow/types';
+import { formatDuration, formatTimestamp } from '@/lib/utils';
 
 interface RubricItem {
   questionNumber: number;
@@ -109,17 +110,6 @@ function computeWeightedFinalScore(sections: Record<string, SectionEvalData>): n
     }
   }
   return Math.round(score);
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}m ${secs}s`;
-}
-
-function formatTimestamp(timestamp: string): string {
-  return new Date(timestamp).toLocaleString();
 }
 
 function ScoreRing({ score, size = 80 }: { score: number; size?: number }) {

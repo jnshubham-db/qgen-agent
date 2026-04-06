@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 
 class EventType(str, Enum):
@@ -80,13 +80,13 @@ class EventEmitter:
 
     def __init__(self):
         self._events: list[AgentEvent] = []
-        self._callbacks: list[callable] = []
+        self._callbacks: list[Callable] = []
 
     @property
     def events(self) -> list[AgentEvent]:
         return self._events.copy()
 
-    def add_callback(self, callback: callable) -> None:
+    def add_callback(self, callback: Callable) -> None:
         self._callbacks.append(callback)
 
     def _emit(self, event: AgentEvent) -> AgentEvent:
@@ -315,11 +315,6 @@ def get_emitter() -> EventEmitter:
     if _global_emitter is None:
         _global_emitter = EventEmitter()
     return _global_emitter
-
-
-def set_emitter(emitter: EventEmitter) -> None:
-    global _global_emitter
-    _global_emitter = emitter
 
 
 def reset_emitter() -> EventEmitter:

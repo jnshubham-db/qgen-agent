@@ -50,14 +50,14 @@ class LiveCodingAgent:
     
     def run(self, input_data: dict) -> dict:
         """Run the agent with the given input.
-        
+
         This is the main entry point for model serving.
-        
+
         Args:
             input_data: Dictionary containing:
                 - config: Optional AgentConfig dict override
                 - output_dir: Optional output directory
-                
+
         Returns:
             Dictionary containing:
                 - success: Whether generation succeeded
@@ -66,94 +66,58 @@ class LiveCodingAgent:
                 - error: Error message if failed
         """
         self._ensure_configured()
-        
-        # Merge input config with default config
+
         config_dict = {**self._config_dict, **input_data.get("config", {})}
         output_dir = input_data.get("output_dir", "./output")
-        
+        error_result = {"success": False, "notebooks": [], "sections": {}}
+
         try:
-            # Create AgentConfig from dict
             agent_config = AgentConfig(**config_dict) if config_dict else AgentConfig()
-            
-            # Create initial state
             initial_state = create_initial_state(agent_config)
-            
-            # Run the workflow
             final_state = self.graph.invoke(initial_state)
-            
-            # Export notebooks
+
+            if not (final_state.get("dataset_schema") and final_state.get("sql", {}).get("questions")):
+                return {**error_result, "error": "Failed to generate content"}
+
+            from .models import SectionOutput
+
+            def _section_output(name: str) -> SectionOutput:
+                s = final_state[name.lower()]
+                return SectionOutput(
+                    section_name=name,
+                    questions=s["questions"],
+                    validation_passed=s["validation_passed"],
+                    retry_count=s["retry_count"],
+                    error_messages=s.get("error_messages", []),
+                )
+
+            outputs = {name: _section_output(name) for name in ("SQL", "Python", "Spark")}
+
             exporter = NotebookExporter(output_dir=Path(output_dir))
-            
-            if final_state.get("dataset_schema") and final_state.get("sql", {}).get("questions"):
-                from .models import SectionOutput
-                
-                sql_output = SectionOutput(
-                    section_name="SQL",
-                    questions=final_state["sql"]["questions"],
-                    validation_passed=final_state["sql"]["validation_passed"],
-                    retry_count=final_state["sql"]["retry_count"],
-                )
-                python_output = SectionOutput(
-                    section_name="Python",
-                    questions=final_state["python"]["questions"],
-                    validation_passed=final_state["python"]["validation_passed"],
-                    retry_count=final_state["python"]["retry_count"],
-                )
-                spark_output = SectionOutput(
-                    section_name="Spark",
-                    questions=final_state["spark"]["questions"],
-                    validation_passed=final_state["spark"]["validation_passed"],
-                    retry_count=final_state["spark"]["retry_count"],
-                )
-                
-                notebooks, _metadata_csv, rubric_json = exporter.export_all(
-                    schema=final_state["dataset_schema"],
-                    sql_output=sql_output,
-                    python_output=python_output,
-                    spark_output=spark_output,
-                )
-                
-                written_paths = exporter.write_notebooks(
-                    notebooks, rubric_json=rubric_json,
-                )
-                
-                return {
-                    "success": final_state.get("success", False),
-                    "notebooks": [str(p) for p in written_paths],
-                    "sections": {
-                        "sql": {
-                            "passed": sql_output.validation_passed,
-                            "questions": len(sql_output.questions),
-                            "retries": sql_output.retry_count,
-                        },
-                        "python": {
-                            "passed": python_output.validation_passed,
-                            "questions": len(python_output.questions),
-                            "retries": python_output.retry_count,
-                        },
-                        "spark": {
-                            "passed": spark_output.validation_passed,
-                            "questions": len(spark_output.questions),
-                            "retries": spark_output.retry_count,
-                        },
-                    },
-                    "error": None,
-                }
-            else:
-                return {
-                    "success": False,
-                    "notebooks": [],
-                    "sections": {},
-                    "error": "Failed to generate content",
-                }
-                
-        except Exception as e:
+            notebooks, _metadata_csv, rubric_json = exporter.export_all(
+                schema=final_state["dataset_schema"],
+                sql_output=outputs["SQL"],
+                python_output=outputs["Python"],
+                spark_output=outputs["Spark"],
+            )
+            written_paths = exporter.write_notebooks(notebooks, rubric_json=rubric_json)
+
             return {
-                "success": False,
-                "notebooks": [],
-                "sections": {},
-                "error": str(e),
+                "success": final_state.get("success", False),
+                "notebooks": [str(p) for p in written_paths],
+                "sections": {
+                    name.lower(): {
+                        "passed": o.validation_passed,
+                        "questions": len(o.questions),
+                        "retries": o.retry_count,
+                    }
+                    for name, o in outputs.items()
+                },
+                "error": None,
             }
+
+        except Exception as e:
+            return {**error_result, "error": str(e)}
     
     def generate(
         self,

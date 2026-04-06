@@ -3,37 +3,19 @@
 This module provides wrappers around DSPy modules to capture and emit
 reasoning/thinking events for streaming to the UI.
 
-DSPy's ChainOfThought produces a 'reasoning' field that contains the
-model's step-by-step thinking. This module captures that and emits it
-as streaming events.
-
 Usage:
     from livecoding_agent.dspy_streaming import StreamingChainOfThought
     
-    # Wrap a signature with streaming support
     cot = StreamingChainOfThought(MySignature)
     result = cot(input_field="value")
-    # Reasoning is automatically emitted to the global emitter
-    
-    # Or use the context manager for explicit control
-    with streaming_dspy_context() as events:
-        result = my_dspy_module(input="value")
-        for event in events:
-            yield event
 """
 
-import functools
 import time
 import uuid
-from contextlib import contextmanager
-from typing import Any, Callable, Generator, Optional, TypeVar
 
 import dspy
 
-from .streaming import AgentEvent, EventEmitter, EventType, get_emitter
-
-
-T = TypeVar("T")
+from .streaming import get_emitter
 
 
 class StreamingChainOfThought(dspy.ChainOfThought):
@@ -193,165 +175,3 @@ def wrap_dspy_module(module: dspy.Module) -> dspy.Module:
             wrap_dspy_module(value)
     
     return module
-
-
-class DSPyEventCapture:
-    """Context manager to capture DSPy events during execution.
-    
-    Example:
-        capture = DSPyEventCapture()
-        
-        with capture:
-            result = my_dspy_module(input="value")
-        
-        for event in capture.events:
-            print(event)
-    """
-    
-    def __init__(self):
-        self.events: list[AgentEvent] = []
-        self._emitter = None
-        self._original_callback_count = 0
-    
-    def __enter__(self):
-        self._emitter = get_emitter()
-        self._original_callback_count = len(self._emitter._callbacks)
-        
-        # Add our callback to capture events
-        self._emitter.add_callback(self._capture_event)
-        
-        return self
-    
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        # Remove our callback
-        if self._emitter and len(self._emitter._callbacks) > self._original_callback_count:
-            self._emitter._callbacks = self._emitter._callbacks[:self._original_callback_count]
-        return False
-    
-    def _capture_event(self, event: AgentEvent):
-        """Capture LLM-related events."""
-        if event.event_type in [
-            EventType.LLM_START,
-            EventType.LLM_THINKING,
-            EventType.LLM_RESPONSE,
-            EventType.LLM_END,
-        ]:
-            self.events.append(event)
-
-
-@contextmanager
-def streaming_dspy_context() -> Generator[list[AgentEvent], None, None]:
-    """Context manager for capturing DSPy events during execution.
-    
-    Yields:
-        List that will be populated with events during execution
-        
-    Example:
-        with streaming_dspy_context() as events:
-            result = generator(schema, difficulty)
-        
-        for event in events:
-            yield event  # Send to UI
-    """
-    capture = DSPyEventCapture()
-    with capture:
-        yield capture.events
-
-
-def with_streaming(func: Callable[..., T]) -> Callable[..., tuple[T, list[AgentEvent]]]:
-    """Decorator to capture DSPy events from a function.
-    
-    Args:
-        func: Function that uses DSPy modules
-        
-    Returns:
-        Wrapped function that returns (result, events)
-        
-    Example:
-        @with_streaming
-        def generate_sql(schema, difficulty):
-            generator = SQLGenerator()
-            return generator(schema, difficulty)
-        
-        result, events = generate_sql(schema, difficulty)
-        for event in events:
-            print(event.content)
-    """
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs) -> tuple[T, list[AgentEvent]]:
-        with streaming_dspy_context() as events:
-            result = func(*args, **kwargs)
-        return result, events
-    
-    return wrapper
-
-
-def create_streaming_sql_generator():
-    """Create a SQL generator with streaming support.
-    
-    Returns:
-        SQLGenerator with ChainOfThought calls wrapped for streaming
-    """
-    from .modules.sql_generator import SQLGenerator
-    generator = SQLGenerator()
-    return wrap_dspy_module(generator)
-
-
-def create_streaming_python_generator():
-    """Create a Python generator with streaming support.
-    
-    Returns:
-        PythonGenerator with ChainOfThought calls wrapped for streaming
-    """
-    from .modules.python_generator import PythonGenerator
-    generator = PythonGenerator()
-    return wrap_dspy_module(generator)
-
-
-def create_streaming_spark_generator():
-    """Create a Spark generator with streaming support.
-    
-    Returns:
-        SparkGenerator with ChainOfThought calls wrapped for streaming
-    """
-    from .modules.spark_generator import SparkGenerator
-    generator = SparkGenerator()
-    return wrap_dspy_module(generator)
-
-
-def create_streaming_validators():
-    """Create all validators with streaming support.
-    
-    Returns:
-        Dict of validator name to wrapped validator
-    """
-    from .modules.code_validator import (
-        SQLCodeValidator,
-        PythonCodeValidator,
-        SparkCodeValidator,
-    )
-    
-    return {
-        "sql": wrap_dspy_module(SQLCodeValidator()),
-        "python": wrap_dspy_module(PythonCodeValidator()),
-        "spark": wrap_dspy_module(SparkCodeValidator()),
-    }
-
-
-def create_streaming_fixers():
-    """Create all code fixers with streaming support.
-    
-    Returns:
-        Dict of fixer name to wrapped fixer
-    """
-    from .modules.code_fixer import (
-        SQLCodeFixer,
-        PythonCodeFixer,
-        SparkCodeFixer,
-    )
-    
-    return {
-        "sql": wrap_dspy_module(SQLCodeFixer()),
-        "python": wrap_dspy_module(PythonCodeFixer()),
-        "spark": wrap_dspy_module(SparkCodeFixer()),
-    }

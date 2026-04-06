@@ -13,14 +13,13 @@ import base64
 import json
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.catalog import VolumeType
 from databricks.sdk.service.jobs import JobSettings
 from databricks.sdk.service.workspace import ImportFormat, Language
 from pydantic import BaseModel, Field
-from typing import Callable
 
 from .config import get_workspace_client
 from .logger import log_debug, log_info, log_warning
@@ -266,23 +265,6 @@ def create_sample_validation_notebook(tool_name: str) -> str:
 print("Validation notebook placeholder for {tool_name}")
 print("SUCCESS")
 '''
-
-
-def setup_workspace_folder(client: WorkspaceClient, folder_path: str) -> None:
-    """Create the workspace folder if it doesn't exist.
-    
-    Args:
-        client: WorkspaceClient instance
-        folder_path: Path to create
-    """
-    try:
-        client.workspace.mkdirs(folder_path)
-        log_info(f"✅ Created workspace folder: {folder_path}")
-    except Exception as e:
-        if "already exists" in str(e).lower():
-            log_info(f"📁 Workspace folder already exists: {folder_path}")
-        else:
-            raise
 
 
 def upload_notebook(
@@ -641,60 +623,6 @@ def create_config_from_paths(
         validation_path=validation_path,
         tools=_get_default_tools(validation_path),
     )
-
-
-def configure_workspace(save_config: bool = True) -> tuple[dict[str, int], ToolsConfiguration]:
-    """Set up the workspace with validation folders, notebooks, jobs, and Unity Catalog.
-    
-    Uses default catalog/schema/volume names.
-    
-    Args:
-        save_config: Whether to save tool_config.json (default True)
-    
-    Returns:
-        Tuple of (job_ids dict, configuration used)
-    """
-    return configure_workspace_with_options(save_config=save_config)
-
-
-# =============================================================================
-# Convenience Functions for Path Access
-# =============================================================================
-
-def get_dataset_path() -> str:
-    """Get the configured dataset output path.
-    
-    Returns:
-        Path where datasets should be saved
-    """
-    return load_tool_config().dataset_output_path
-
-
-def get_history_path() -> str:
-    """Get the configured history path.
-    
-    Returns:
-        Path where execution history should be saved
-    """
-    return load_tool_config().history_path
-
-
-def get_output_path() -> str:
-    """Get the configured output path for generated notebooks.
-    
-    Returns:
-        Workspace path where notebooks should be uploaded
-    """
-    return load_tool_config().output_path
-
-
-def get_validation_path() -> str:
-    """Get the configured validation notebooks path.
-    
-    Returns:
-        Workspace path where validation notebooks are stored
-    """
-    return load_tool_config().validation_path
 
 
 def configure_workspace_with_options(

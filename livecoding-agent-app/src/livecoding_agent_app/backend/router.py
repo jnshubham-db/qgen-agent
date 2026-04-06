@@ -22,22 +22,9 @@ from .agent_service import (
     get_running_execution_id,
     resume_websocket_stream,
 )
-
-
-def _resolve_interviewer_email(websocket: WebSocket) -> str:
-    """Resolve interviewer email from request headers or Databricks WorkspaceClient."""
-    email = websocket.headers.get("x-forwarded-email", "")
-    if email:
-        return email
-    try:
-        w = WorkspaceClient()
-        me = w.current_user.me()
-        return me.user_name or me.display_name or ""
-    except Exception:
-        return ""
 from .app_config import get_app_config
 from .config import conf
-from .dependencies import get_obo_ws
+from .dependencies import get_obo_ws, resolve_interviewer_email
 from .history_service import (
     count_executions,
     create_execution,
@@ -177,8 +164,6 @@ async def websocket_generate(
             running_id = get_running_execution_id()
             
             if running_id and running_id == execution_id:
-                # Execution is still running - reconnect to it
-                from .agent_service import resume_websocket_stream
                 execution_started = True
                 await resume_websocket_stream(websocket, execution_id)
             else:
@@ -222,7 +207,7 @@ async def websocket_generate(
         
         execution_started = True
 
-        interviewer_email = _resolve_interviewer_email(websocket)
+        interviewer_email = resolve_interviewer_email(dict(websocket.headers))
 
         if mock:
             await generate_mock_websocket(websocket, config)

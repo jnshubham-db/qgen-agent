@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Activity, StopCircle, Home, Download, FolderOpen, ExternalLink, GripVertical, CheckCircle2, History } from "lucide-react";
 import { toast } from "sonner";
@@ -9,55 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useGeneration } from "@/context/GenerationContext";
-
-// Node label mapping for display
-const NODE_LABELS: Record<string, string> = {
-  start: 'Start',
-  gen_dataset: 'Generate Dataset',
-  val_dataset: 'Validate Dataset',
-  check_dataset: 'Check Dataset',
-  fix_dataset: 'Fix Dataset',
-  fork: 'Parallel Split',
-  gen_sql: 'Generate SQL',
-  val_sql: 'Validate SQL',
-  check_sql: 'Check SQL',
-  fix_sql: 'Fix SQL',
-  export_sql: 'Export SQL',
-  gen_py: 'Generate Python',
-  val_py: 'Validate Python',
-  check_py: 'Check Python',
-  fix_py: 'Fix Python',
-  export_py: 'Export Python',
-  gen_spark: 'Generate Spark',
-  val_spark: 'Validate Spark',
-  check_spark: 'Check Spark',
-  fix_spark: 'Fix Spark',
-  export_spark: 'Export Spark',
-  consolidate: 'Consolidate',
-  end: 'Finish',
-};
-
-/**
- * Get label for a node, including dynamic question node labels.
- * Question nodes follow pattern: sql_q1, py_q2, spark_q1, etc.
- */
-function getNodeLabel(nodeId: string): string {
-  // Check static labels first
-  if (NODE_LABELS[nodeId]) {
-    return NODE_LABELS[nodeId];
-  }
-  
-  // Handle question nodes (e.g., sql_q1, py_q2, spark_q1)
-  const questionMatch = nodeId.match(/^(sql|py|spark)_q(\d+)$/);
-  if (questionMatch) {
-    const [, section, num] = questionMatch;
-    const sectionName = section === 'py' ? 'Python' : section.charAt(0).toUpperCase() + section.slice(1);
-    return `${sectionName} Question ${num}`;
-  }
-  
-  // Fallback: humanize the node ID
-  return nodeId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
-}
+import { getNodeLabel } from "@/lib/utils";
 
 export default function MonitorPage() {
   const navigate = useNavigate();

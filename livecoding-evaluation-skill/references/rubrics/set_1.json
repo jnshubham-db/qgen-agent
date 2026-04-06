@@ -1,0 +1,63 @@
+{
+    "SQL": {
+    "1": {
+        "Points": 30,
+        "Grading Criteria": {
+        "Summary": "Usage of filters and Joins to find denylisted users - no partial credit needed.",
+        "Partial_marking": []
+        }
+    },
+    "2": {
+        "Points": 30,
+        "Grading Criteria": {
+        "Summary": "Usage of window function(s) to find latest 2 bookings by user_id - no partial credit needed.",
+        "Partial_marking": []
+        }
+    },
+    "3": {
+        "Points": 40,
+        "Grading Criteria": {
+        "Summary": "Usage of Grouping and subqueries/CTE to find rate of bookings cancelled (Booking cancelled per day) with non denylisted records.",
+        "Partial_marking": [
+            { "points": -10, "summary": "Deduct if more than 2 subqueries are used" }
+        ]
+        }
+    }
+    },
+    "Python": {
+    "1": {
+        "Points": 25,
+        "Grading Criteria": {
+        "Summary": "Dictionary: True if value > threshold, else False — minimal time complexity.",
+        "Partial_marking": []
+        }
+    },
+    "2": {
+        "Points": 25,
+        "Grading Criteria": {
+        "Summary": "Rotate list right by 2 positions.",
+        "Partial_marking": []
+        }
+    },
+    "3": {
+        "Points": 50,
+        "Grading Criteria": {
+        "Summary": "Return a filtered and sorted list of 3-element sublists.",
+        "Partial_marking": [
+            { "points": 30, "summary": "Sort list properly" },
+            { "points": 10, "summary": "Filter elements correctly" },
+            { "points": 10, "summary": "Expected output correct" },
+            { "points": -10, "summary": "Time complexity >= O(n^2) penalty" }
+        ]
+        }
+    }
+    },
+    "Spark": {
+    "1": { "Points": 25, "Grading Criteria": { "Summary": "Remove UDF; use built-in functions", "Partial_marking": [] } },
+    "2": { "Points": 25, "Grading Criteria": { "Summary": "Provide schema while reading CSV", "Partial_marking": [] } },
+    "3": { "Points": 25, "Grading Criteria": { "Summary": "Add dropDuplicates on state column in states_df", "Partial_marking": [] } },
+    "4": { "Points": 25, "Grading Criteria": { "Summary": "Remove/Fix repartition", "Partial_marking": [] } },
+    "5": { "Points": 25, "Grading Criteria": { "Summary": "Partition by state_shortcut", "Partial_marking": [] } },
+    "6": { "Points": 25, "Grading Criteria": { "Summary": "Write to Delta/Parquet format", "Partial_marking": [] } }
+    }
+}

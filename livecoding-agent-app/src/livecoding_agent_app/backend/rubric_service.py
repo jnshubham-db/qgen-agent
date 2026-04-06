@@ -7,7 +7,6 @@ Includes TTL-based caching for list and individual set reads.
 
 import json
 import time
-from pathlib import Path
 from typing import Optional
 
 from .app_config import get_app_config
@@ -58,12 +57,12 @@ def _ensure_sets_directory() -> None:
 def _read_workspace_file(path: str) -> Optional[dict]:
     """Read a JSON file from the Databricks workspace."""
     try:
-        import io
-        w = _get_workspace_client()
+        import base64
         from databricks.sdk.service.workspace import ExportFormat
+
+        w = _get_workspace_client()
         response = w.workspace.export(path, format=ExportFormat.AUTO)
         if response.content:
-            import base64
             content = base64.b64decode(response.content)
             return json.loads(content.decode("utf-8"))
     except Exception as e:
@@ -74,10 +73,10 @@ def _read_workspace_file(path: str) -> Optional[dict]:
 def _write_workspace_file(path: str, data: dict) -> bool:
     """Write a JSON file to the Databricks workspace."""
     try:
-        import io
         import base64
+        from databricks.sdk.service.workspace import ImportFormat
+
         w = _get_workspace_client()
-        from databricks.sdk.service.workspace import ImportFormat, Language
         content = json.dumps(data, indent=2).encode("utf-8")
         encoded = base64.b64encode(content).decode("utf-8")
         w.workspace.import_(
@@ -209,26 +208,3 @@ def delete_set(name: str) -> bool:
     return result
 
 
-def seed_default_sets() -> None:
-    """Seed default rubric sets from the evaluation agent's rubric directory.
-
-    Only seeds if the sets directory is empty.
-    """
-    existing = list_sets()
-    if existing:
-        return
-
-    rubric_dir = Path(__file__).parent.parent.parent.parent.parent / "livecoding-agent-evaluation" / "rubric"
-    if not rubric_dir.exists():
-        return
-
-    _ensure_sets_directory()
-    for rubric_file in sorted(rubric_dir.glob("*.json")):
-        set_name = rubric_file.stem
-        try:
-            with open(rubric_file, "r") as f:
-                data = json.load(f)
-            create_set(set_name, data)
-            print(f"Seeded rubric set: {set_name}")
-        except Exception as e:
-            print(f"Warning: Could not seed rubric set {set_name}: {e}")

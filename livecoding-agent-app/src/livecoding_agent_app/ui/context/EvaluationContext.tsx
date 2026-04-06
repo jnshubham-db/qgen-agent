@@ -6,11 +6,7 @@
 
 import { createContext, useContext, useState, useCallback, useRef, ReactNode, useEffect } from 'react';
 import type { StreamingEvent, NodeStatus } from '@/components/workflow/types';
-
-function getWebSocketUrl(path: string): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}${path}`;
-}
+import { getWebSocketUrl } from '@/lib/utils';
 
 interface WebSocketMessage {
   type: 'event' | 'heartbeat' | 'error' | 'cancelled' | 'complete' | 'resumed';

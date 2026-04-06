@@ -11,11 +11,10 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
-
 from fastapi import APIRouter, HTTPException, Query, UploadFile, File, WebSocket, WebSocketDisconnect
 
 from .config import conf
+from .dependencies import resolve_interviewer_email
 from .eval_agent_service import (
     cancel_execution,
     generate_eval_mock_websocket,
@@ -84,21 +83,6 @@ async def upload_dbc_file(file: UploadFile = File(...)) -> dict:
 # =============================================================================
 # Evaluation Agent WebSocket
 # =============================================================================
-
-
-def _resolve_interviewer_email(websocket: WebSocket) -> str:
-    """Resolve interviewer email from request headers or Databricks WorkspaceClient."""
-    email = websocket.headers.get("x-forwarded-email", "")
-    if email:
-        return email
-
-    try:
-        from databricks.sdk import WorkspaceClient
-        w = WorkspaceClient()
-        me = w.current_user.me()
-        return me.user_name or me.display_name or ""
-    except Exception:
-        return ""
 
 
 @eval_api.websocket("/ws/eval/generate")
@@ -182,7 +166,7 @@ async def websocket_eval_generate(
             json.dump(rubric_data, f, indent=2)
 
         execution_started = True
-        interviewer_email = _resolve_interviewer_email(websocket)
+        interviewer_email = resolve_interviewer_email(dict(websocket.headers))
 
         if mock:
             await generate_eval_mock_websocket(websocket, config)
@@ -214,8 +198,7 @@ async def cancel_eval_execution(
     cancelled = cancel_execution(target_id)
 
     if cancelled:
-        from .eval_history_service import update_execution
-        update_execution(target_id, status="CANCELLED", error_message="Cancelled by user")
+        eval_update_execution(target_id, status="CANCELLED", error_message="Cancelled by user")
         return {
             "success": True,
             "message": f"Evaluation {target_id} cancelled successfully",
@@ -266,8 +249,7 @@ async def list_eval_executions(
             for e in executions
         ]
         return EvalExecutionListOut(items=items, total=total, limit=limit, offset=offset)
-    except Exception as e:
-        print(f"Error listing eval executions: {e}")
+    except Exception:
         return EvalExecutionListOut(items=[], total=0, limit=limit, offset=offset)
 
 

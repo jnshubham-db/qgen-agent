@@ -46,18 +46,11 @@ from .nodes import (
 from .state import EvaluationState, create_initial_state
 
 
-def _check_after_upload(state: EvaluationState) -> str:
-    """Route after upload_dbc: stop on error, continue otherwise."""
-    if state.get("error"):
-        return "fail"
-    return "map_notebooks"
-
-
-def _check_after_map(state: EvaluationState) -> str:
-    """Route after map_notebooks: stop on error, continue otherwise."""
-    if state.get("error"):
-        return "fail"
-    return "read_notebooks_and_rubric"
+def _error_gate(next_node: str):
+    """Create a routing function that stops on error, otherwise continues to next_node."""
+    def check(state: EvaluationState) -> str:
+        return "fail" if state.get("error") else next_node
+    return check
 
 
 def _check_after_read(state: EvaluationState) -> list[str] | str:
@@ -116,13 +109,6 @@ def _check_eval_results(state: EvaluationState) -> dict:
     return {}
 
 
-def _route_after_eval_check(state: EvaluationState) -> str:
-    """Route after evaluation check: fail if any section errored, summarize otherwise."""
-    if state.get("error"):
-        return "fail"
-    return "summarize"
-
-
 def create_workflow() -> StateGraph:
     """Create the LangGraph workflow with parallel evaluation branches.
 
@@ -170,13 +156,13 @@ def create_workflow() -> StateGraph:
 
     workflow.add_conditional_edges(
         "upload_dbc",
-        _check_after_upload,
+        _error_gate("map_notebooks"),
         {"map_notebooks": "map_notebooks", "fail": "fail"},
     )
 
     workflow.add_conditional_edges(
         "map_notebooks",
-        _check_after_map,
+        _error_gate("read_notebooks_and_rubric"),
         {"read_notebooks_and_rubric": "read_notebooks_and_rubric", "fail": "fail"},
     )
 
@@ -211,7 +197,7 @@ def create_workflow() -> StateGraph:
 
     workflow.add_conditional_edges(
         "check_eval_results",
-        _route_after_eval_check,
+        _error_gate("summarize"),
         {"summarize": "summarize", "fail": "fail"},
     )
 

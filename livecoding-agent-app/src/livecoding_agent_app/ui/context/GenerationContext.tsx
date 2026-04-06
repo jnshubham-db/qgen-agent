@@ -13,15 +13,7 @@
 import { createContext, useContext, useState, useCallback, useRef, ReactNode, useEffect } from 'react';
 import type { AgentConfig, StreamingEvent, NodeStatus } from '@/components/workflow/types';
 import { mapEventToReactFlowNodeId } from '@/components/workflow/ReactFlowGraph';
-
-/**
- * Get WebSocket URL from the current page location.
- * Converts http:// to ws:// and https:// to wss://
- */
-function getWebSocketUrl(path: string): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}${path}`;
-}
+import { getWebSocketUrl } from '@/lib/utils';
 
 /**
  * WebSocket message types from server
@@ -381,15 +373,13 @@ export function GenerationProvider({ children }: GenerationProviderProps) {
             newNodeStatuses['check_dataset'] = 'running';
           }
           
-          // When a branch starts, mark generation and validation nodes as running
-          if (event.node_name === 'run_sql_branch') {
-            newNodeStatuses['gen_sql'] = 'running';
+          // When a branch starts, mark fork as complete.
+          // Branch nodes emit generate_* events (not run_*_branch), so match both.
+          if (['run_sql_branch', 'generate_sql'].includes(event.node_name || '')) {
             newNodeStatuses['fork'] = 'success';
-          } else if (event.node_name === 'run_python_branch') {
-            newNodeStatuses['gen_py'] = 'running';
+          } else if (['run_python_branch', 'generate_python'].includes(event.node_name || '')) {
             newNodeStatuses['fork'] = 'success';
-          } else if (event.node_name === 'run_spark_branch') {
-            newNodeStatuses['gen_spark'] = 'running';
+          } else if (['run_spark_branch', 'generate_spark'].includes(event.node_name || '')) {
             newNodeStatuses['fork'] = 'success';
           }
           break;

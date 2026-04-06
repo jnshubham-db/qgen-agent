@@ -43,6 +43,13 @@ def take_last_value(left: str, right: str) -> str:
     return right if right else left
 
 
+def merge_error(left: Optional[str], right: Optional[str]) -> Optional[str]:
+    """Keep the first error seen, or combine multiple concurrent errors."""
+    if left and right:
+        return f"{left}; {right}" if right not in left else left
+    return left or right
+
+
 def merge_success(left: bool, right: bool) -> bool:
     return left and right
 
@@ -81,7 +88,7 @@ class EvaluationState(TypedDict):
     current_phase: Annotated[str, take_last_value]
     completed_sections: Annotated[list[str], merge_sections_list]
     success: Annotated[bool, merge_success]
-    error: Optional[str]
+    error: Annotated[Optional[str], merge_error]
 
     messages: Annotated[list, add_messages]
 

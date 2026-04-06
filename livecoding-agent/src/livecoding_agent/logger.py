@@ -28,7 +28,6 @@ SECTION_COLORS = {"SQL": "cyan", "Python": "green", "Spark": "magenta"}
 
 # Module-level logger
 _logger: Optional[logging.Logger] = None
-_file_logger: Optional[logging.Logger] = None
 _console: Optional[Console] = None
 _debug_mode: bool = False
 _log_file_path: Optional[Path] = None
@@ -40,17 +39,6 @@ def get_console() -> Console:
     if _console is None:
         _console = Console()
     return _console
-
-
-def set_debug_mode(enabled: bool):
-    """Set debug mode for verbose logging."""
-    global _debug_mode
-    _debug_mode = enabled
-
-
-def is_debug_mode() -> bool:
-    """Check if debug mode is enabled."""
-    return _debug_mode
 
 
 def setup_logger(
@@ -70,7 +58,7 @@ def setup_logger(
     Returns:
         Configured logger instance
     """
-    global _logger, _file_logger, _debug_mode, _log_file_path
+    global _logger, _debug_mode, _log_file_path
     
     _debug_mode = (level == LogLevel.DEBUG)
     
@@ -112,7 +100,6 @@ def setup_logger(
     logger.addHandler(file_handler)
     
     _logger = logger
-    _file_logger = logger  # Same logger, different handlers
     
     # Log the file location
     logger.debug(f"Log file: {_log_file_path}")
@@ -158,17 +145,6 @@ def log_error(message: str, **kwargs):
     get_logger().error(f"[red bold]{message}[/red bold]", **kwargs)
 
 
-def log_section_header(section: str, phase: str):
-    """Log a section header for visual separation.
-    
-    Args:
-        section: Section name (SQL, Python, Spark)
-        phase: Phase name (Generate, Validate, Fix)
-    """
-    color = SECTION_COLORS.get(section, "white")
-    get_console().print(f"\n[bold {color}]━━━ {section}: {phase} ━━━[/bold {color}]")
-
-
 # Status display configuration: (icon, color)
 STATUS_STYLES = {
     "started": ("▶", "blue"),
@@ -196,32 +172,6 @@ def log_step(step_name: str, section: Optional[str] = None, status: str = "start
         log_info(f"[{s_color}]{icon} {step_name}[/{s_color}]")
 
 
-def log_dspy_call(signature_name: str, inputs: dict, outputs: Optional[dict] = None):
-    """Log a DSPy signature call for debugging.
-    
-    Args:
-        signature_name: Name of the DSPy signature
-        inputs: Input parameters
-        outputs: Optional output results
-    """
-    if not _debug_mode:
-        return
-        
-    log_debug(f"DSPy.{signature_name}")
-    for key, value in inputs.items():
-        value_str = str(value)
-        if len(value_str) > 100:
-            value_str = value_str[:100] + "..."
-        log_debug(f"  → {key}: {value_str}")
-    
-    if outputs:
-        for key, value in outputs.items():
-            value_str = str(value)
-            if len(value_str) > 100:
-                value_str = value_str[:100] + "..."
-            log_debug(f"  ← {key}: {value_str}")
-
-
 def log_validation(section: str, passed: bool, error: Optional[str] = None):
     """Log a validation result.
     
@@ -244,21 +194,6 @@ def log_validation(section: str, passed: bool, error: Optional[str] = None):
         # Log full error to file (no truncation)
         if error and _logger:
             _logger.debug(f"[FULL ERROR] {section}: {error}")
-
-
-def log_full_error(section: str, error: str, context: str = ""):
-    """Log a full error message to the log file without truncation.
-    
-    Args:
-        section: Section name
-        error: Full error message
-        context: Optional additional context
-    """
-    if _logger:
-        msg = f"[{section}] ERROR: {error}"
-        if context:
-            msg += f"\nContext: {context}"
-        _logger.debug(msg)
 
 
 def log_databricks_connection(success: bool, endpoint: Optional[str] = None, error: Optional[str] = None):

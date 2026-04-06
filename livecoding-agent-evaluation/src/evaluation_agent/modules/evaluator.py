@@ -10,12 +10,12 @@ from ..signatures.judge import JudgeSignature
 from ..signatures.summary import SummarySignature
 
 
-class SQLEvaluator(dspy.Module):
-    """Evaluates SQL notebook against rubric."""
+class SectionEvaluator(dspy.Module):
+    """Evaluates a notebook section against its rubric using a given DSPy signature."""
 
-    def __init__(self):
+    def __init__(self, signature):
         super().__init__()
-        self.evaluate = dspy.ChainOfThought(SQLEvaluationSignature)
+        self.evaluate = dspy.ChainOfThought(signature)
 
     def forward(self, notebook: str, rubric: str, evaluation_questions: str, comments: str = "") -> dspy.Prediction:
         return self.evaluate(
@@ -26,52 +26,12 @@ class SQLEvaluator(dspy.Module):
         )
 
 
-class PythonEvaluator(dspy.Module):
-    """Evaluates Python notebook against rubric."""
-
-    def __init__(self):
-        super().__init__()
-        self.evaluate = dspy.ChainOfThought(PythonEvaluationSignature)
-
-    def forward(self, notebook: str, rubric: str, evaluation_questions: str, comments: str = "") -> dspy.Prediction:
-        return self.evaluate(
-            notebook=notebook,
-            rubric=rubric,
-            evaluation_questions=evaluation_questions,
-            comments=comments,
-        )
-
-
-class SparkEvaluator(dspy.Module):
-    """Evaluates Spark/Optimization notebook against rubric."""
-
-    def __init__(self):
-        super().__init__()
-        self.evaluate = dspy.ChainOfThought(SparkEvaluationSignature)
-
-    def forward(self, notebook: str, rubric: str, evaluation_questions: str, comments: str = "") -> dspy.Prediction:
-        return self.evaluate(
-            notebook=notebook,
-            rubric=rubric,
-            evaluation_questions=evaluation_questions,
-            comments=comments,
-        )
-
-
-class ScalaEvaluator(dspy.Module):
-    """Evaluates Scala notebook against rubric."""
-
-    def __init__(self):
-        super().__init__()
-        self.evaluate = dspy.ChainOfThought(ScalaEvaluationSignature)
-
-    def forward(self, notebook: str, rubric: str, evaluation_questions: str, comments: str = "") -> dspy.Prediction:
-        return self.evaluate(
-            notebook=notebook,
-            rubric=rubric,
-            evaluation_questions=evaluation_questions,
-            comments=comments,
-        )
+SECTION_SIGNATURES = {
+    "SQL": SQLEvaluationSignature,
+    "Python": PythonEvaluationSignature,
+    "Spark": SparkEvaluationSignature,
+    "Scala": ScalaEvaluationSignature,
+}
 
 
 class EvaluationJudge(dspy.Module):
@@ -107,11 +67,3 @@ class EvaluationSummarizer(dspy.Module):
 
     def forward(self, evaluation_results: str) -> dspy.Prediction:
         return self.summarize(evaluation_results=evaluation_results)
-
-
-SECTION_EVALUATORS = {
-    "SQL": SQLEvaluator,
-    "Python": PythonEvaluator,
-    "Spark": SparkEvaluator,
-    "Scala": ScalaEvaluator,
-}

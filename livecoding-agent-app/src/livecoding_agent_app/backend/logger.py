@@ -1,6 +1,5 @@
 import logging
 import sys
-from typing import Optional
 
 from .config import APP_NAME
 
@@ -43,7 +42,7 @@ class CustomFormatter(logging.Formatter):
 
 
 def setup_logger(
-    name: Optional[str] = None,
+    name: str | None = None,
     level: int = logging.INFO,
     use_colors: bool = True,
 ) -> logging.Logger:
@@ -64,10 +63,3 @@ def setup_logger(
 
 
 logger = setup_logger(APP_NAME, level=logging.INFO)
-
-
-def get_logger(name: Optional[str] = None) -> logging.Logger:
-    """Get a logger instance."""
-    if name is None:
-        return logger
-    return setup_logger(name)

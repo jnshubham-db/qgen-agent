@@ -23,15 +23,21 @@ from .config import settings, configure_dspy, get_workspace_client
 from .graph import WorkflowError, run_agent
 from .logger import (
     LogLevel,
+    get_log_file_path,
     log_databricks_connection,
-    log_debug,
-    log_error,
     log_info,
     setup_logger,
 )
 from .models import EvaluationConfig
 
 console = Console()
+
+
+def _print_log_location():
+    """Print the log file path if available."""
+    log_file = get_log_file_path()
+    if log_file:
+        console.print(f"\n[dim]Full logs: {log_file}[/dim]")
 
 
 @click.group()
@@ -200,35 +206,20 @@ def evaluate(
             console.print("\n[bold]Full JSON Output:[/bold]")
             console.print(output_json)
 
-        # Show log file location
-        from .logger import get_log_file_path
-        log_file = get_log_file_path()
-        if log_file:
-            console.print(f"\n[dim]Full logs: {log_file}[/dim]")
-
+        _print_log_location()
         return 0
 
     except WorkflowError as e:
         console.print(f"\n[bold red]Workflow failed:[/bold red] {e}")
         console.print("[dim]The workflow stopped at the first failing step.[/dim]")
-
-        from .logger import get_log_file_path
-        log_file = get_log_file_path()
-        if log_file:
-            console.print(f"\n[dim]Full logs: {log_file}[/dim]")
-
+        _print_log_location()
         sys.exit(1)
 
     except Exception as e:
         console.print(f"\n[bold red]ERROR:[/bold red] {e}")
         if verbose or debug:
             console.print_exception()
-
-        from .logger import get_log_file_path
-        log_file = get_log_file_path()
-        if log_file:
-            console.print(f"\n[dim]Full logs: {log_file}[/dim]")
-
+        _print_log_location()
         return 1
 
 

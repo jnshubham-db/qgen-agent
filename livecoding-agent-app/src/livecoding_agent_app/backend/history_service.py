@@ -21,12 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from dotenv import load_dotenv
-
 from .app_config import get_app_config
-
-# Load environment variables from .env file
-load_dotenv()
 
 
 # =============================================================================
@@ -66,25 +61,12 @@ def invalidate_cache(filename: str | None = None) -> None:
 # Databricks SDK Client Management
 # =============================================================================
 
-_workspace_client = None
-
 
 def get_workspace_client():
-    """Get a cached Databricks WorkspaceClient instance.
-    
-    Uses environment variables for authentication:
-    - DATABRICKS_HOST or DATABRICKS_CONFIG_PROFILE
-    - DATABRICKS_TOKEN or profile-based auth
-    """
-    global _workspace_client
-    
-    if _workspace_client is not None:
-        return _workspace_client
-    
+    """Get a cached Databricks WorkspaceClient, delegating to dependencies module."""
     try:
-        from databricks.sdk import WorkspaceClient
-        _workspace_client = WorkspaceClient()
-        return _workspace_client
+        from .dependencies import get_workspace_client as _get_ws
+        return _get_ws()
     except Exception as e:
         print(f"Warning: Could not create WorkspaceClient: {e}")
         return None
@@ -415,7 +397,7 @@ def get_execution(execution_id: str) -> Optional[dict]:
     local_path = get_local_history_path()
     try:
         for filepath in local_path.glob("*.json"):
-            if execution_id in filepath.name:
+            if filepath.stem == execution_id or filepath.stem.endswith(f"_{execution_id}"):
                 with open(filepath, "r") as f:
                     return json.load(f)
     except Exception:

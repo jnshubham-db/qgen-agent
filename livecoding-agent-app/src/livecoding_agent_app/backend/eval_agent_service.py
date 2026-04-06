@@ -10,12 +10,9 @@ Mirrors agent_service.py but for the evaluation-agent package.
 """
 
 import asyncio
-import json
-import os
 import uuid
 from datetime import datetime
 from multiprocessing import Process, Queue as MPQueue
-from pathlib import Path
 from queue import Empty
 from typing import Optional
 import threading
@@ -329,8 +326,15 @@ def run_eval_agent_process(
             "content": f"evaluation-agent not installed: {e}",
             "metadata": {"error": str(e), "traceback": error_tb, "execution_id": execution_id},
         })
-    except WorkflowError:
-        pass
+    except WorkflowError as e:
+        mp_queue.put({
+            "event_type": "workflow_error",
+            "event_id": str(uuid.uuid4()),
+            "timestamp": datetime.utcnow().isoformat(),
+            "node_name": None,
+            "content": f"Workflow cancelled: {e}",
+            "metadata": {"error": str(e), "execution_id": execution_id},
+        })
     except Exception as e:
         import traceback
         error_tb = traceback.format_exc()

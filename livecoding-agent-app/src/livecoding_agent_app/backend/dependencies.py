@@ -33,6 +33,19 @@ def get_workspace_client() -> WorkspaceClient:
     return _workspace_client
 
 
+def resolve_interviewer_email(headers: dict) -> str:
+    """Resolve interviewer email from request headers or Databricks WorkspaceClient."""
+    email = headers.get("x-forwarded-email", "")
+    if email:
+        return email
+    try:
+        ws = get_workspace_client()
+        me = ws.current_user.me()
+        return me.user_name or me.display_name or ""
+    except Exception:
+        return ""
+
+
 def get_obo_ws(
     token: Annotated[str | None, Header(alias="X-Forwarded-Access-Token")] = None,
 ) -> WorkspaceClient:

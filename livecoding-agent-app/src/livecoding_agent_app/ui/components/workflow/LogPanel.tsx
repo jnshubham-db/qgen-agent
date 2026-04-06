@@ -4,7 +4,7 @@
  */
 
 import { useMemo } from 'react';
-import { X, Terminal, Loader2, ExternalLink, Code, Brain, CheckCircle, XCircle, AlertCircle, Play, Wrench, Clock, Zap } from 'lucide-react';
+import { X, Terminal, Loader2, ExternalLink, Code, Brain, CheckCircle, XCircle, Play, Wrench, Clock, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -136,22 +136,18 @@ function getDisplayableMetadata(metadata: Record<string, unknown> | undefined): 
 }
 
 export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }: LogPanelProps) {
-  // Logs are pre-filtered by GenerationContext, just use them directly
-  const filteredLogs = logs;
-  
-  // Count logs by type for summary
   const logCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    filteredLogs.forEach(log => {
+    logs.forEach(log => {
       counts[log.event_type] = (counts[log.event_type] || 0) + 1;
     });
     return counts;
-  }, [filteredLogs]);
+  }, [logs]);
   
   // Calculate duration if we have start and end events
   const duration = useMemo(() => {
-    const startEvent = filteredLogs.find(l => l.event_type === 'node_start' || l.event_type === 'workflow_start');
-    const endEvent = filteredLogs.find(l => l.event_type === 'node_end' || l.event_type === 'workflow_end');
+    const startEvent = logs.find(l => l.event_type === 'node_start' || l.event_type === 'workflow_start');
+    const endEvent = logs.find(l => l.event_type === 'node_end' || l.event_type === 'workflow_end');
     if (startEvent && endEvent) {
       const start = new Date(startEvent.timestamp).getTime();
       const end = new Date(endEvent.timestamp).getTime();
@@ -160,7 +156,7 @@ export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }
       return `${Math.floor(diff / 60)}m ${Math.floor(diff % 60)}s`;
     }
     return null;
-  }, [filteredLogs]);
+  }, [logs]);
   
   return (
     <div
@@ -200,7 +196,7 @@ export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }
             {nodeStatus.toUpperCase()}
           </Badge>
           <span className="text-muted-foreground ml-2">Events:</span>
-          <span className="font-mono">{filteredLogs.length}</span>
+          <span className="font-mono">{logs.length}</span>
           {duration && (
             <>
               <span className="text-muted-foreground ml-2">Duration:</span>
@@ -224,16 +220,17 @@ export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }
       {/* Logs */}
       <ScrollArea className="flex-1 p-4">
         <div className="space-y-3 font-mono text-xs">
-          {filteredLogs.length === 0 ? (
+          {logs.length === 0 ? (
             <div className="text-muted-foreground italic p-4 text-center">
               <Terminal size={32} className="mx-auto mb-2 opacity-30" />
               <p>No logs generated for this step yet...</p>
               <p className="text-[10px] mt-1">Logs will appear here as the agent runs.</p>
             </div>
           ) : (
-            filteredLogs.map((log) => {
+            logs.map((log) => {
               const EventIcon = getEventIcon(log.event_type);
-              const hasLink = log.metadata?.run_url;
+              const hasLink = !!log.metadata?.run_url;
+              const hasWorkspaceUrl = !!log.metadata?.workspace_url;
               
               return (
                 <div
@@ -276,11 +273,11 @@ export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }
                     )}
                     
                     {/* Show Databricks links (job run URLs and workspace URLs) */}
-                    {(hasLink || log.metadata?.workspace_url) && (
+                    {(hasLink || hasWorkspaceUrl) && (
                       <div className="flex flex-wrap gap-2 mt-2">
                         {hasLink && (
                           <a
-                            href={log.metadata.run_url as string}
+                            href={String(log.metadata.run_url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-primary hover:underline text-[10px] bg-primary/10 px-2 py-1 rounded"
@@ -289,9 +286,9 @@ export function LogPanel({ nodeId, nodeLabel, nodeStatus, logs, onClose, title }
                             View Job Run
                           </a>
                         )}
-                        {log.metadata?.workspace_url && (
+                        {hasWorkspaceUrl && (
                           <a
-                            href={log.metadata.workspace_url as string}
+                            href={String(log.metadata.workspace_url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-primary hover:underline text-[10px] bg-primary/10 px-2 py-1 rounded"

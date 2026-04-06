@@ -154,8 +154,6 @@ print(f"{table.table_name}: {{{table.table_name}_df.count()}} rows")
         """
         cells = []
 
-        # Header
-        title = section.section_name.capitalize()
         header_md = f"""# Databricks Coding Challenge - {section.section_name}
 ### Note: {self._get_section_note(section.section_name)}
 """
@@ -233,9 +231,7 @@ print(f"Loading data from: {{dataset_path}}")
         """
         cells = []
 
-        # Header
-        title = section.section_name.capitalize()
-        header_md = f"""# Databricks Coding Challenge - {title} (Solutions)
+        header_md = f"""# Databricks Coding Challenge - {section.section_name.capitalize()} (Solutions)
 ### Note: {self._get_section_note(section.section_name)}
 
 **This is the answer key for interviewers.**
@@ -424,35 +420,6 @@ print(f"Loading data from: {{dataset_path}}")
 
         return notebooks, metadata_csv, rubric_json
     
-    def export_and_write_all(
-        self,
-        schema: DatasetSchema,
-        sql_output: SectionOutput,
-        python_output: SectionOutput,
-        spark_output: SectionOutput,
-    ) -> list[Path]:
-        """Export all notebooks and write to disk with domain folder.
-
-        Args:
-            schema: Dataset schema
-            sql_output: SQL section output
-            python_output: Python section output
-            spark_output: Spark section output
-
-        Returns:
-            List of paths to written files
-        """
-        # Get domain from schema
-        domain = schema.domain or "default"
-        
-        notebooks, metadata_csv, rubric_json = self.export_all(
-            schema, sql_output, python_output, spark_output
-        )
-        
-        return self.write_notebooks(
-            notebooks, domain=domain, metadata_csv=metadata_csv, rubric_json=rubric_json,
-        )
-
     def create_metadata_csv(
         self,
         sql_output: SectionOutput,

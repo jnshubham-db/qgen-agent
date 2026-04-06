@@ -16,17 +16,10 @@ def add_not_found_handler(app: FastAPI):
             accept = request.headers.get("accept", "")
 
             is_api = path.startswith(conf.api_prefix)
-            
-            # Check if this is a browser page navigation (GET with text/html accept)
-            # OR if it's a GET request for a known frontend route (SPA routes)
             is_get = request.method == "GET"
             wants_html = "text/html" in accept
-            is_get_page_nav = is_get and wants_html
-
-            # Heuristic: if the last path segment looks like a file (has a dot), don't SPA-fallback
             looks_like_asset = "." in path.split("/")[-1]
-            
-            # Known SPA routes that should always serve index.html
+
             known_spa_routes = ["/monitor", "/history", "/settings", "/generate", "/eval"]
             is_spa_route = any(path.startswith(route) for route in known_spa_routes)
 
