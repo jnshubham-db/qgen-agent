@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate scored 260/320 (81%) overall, demonstrating exceptional Spark optimization skills (perfect 120/120) and solid proficiency in advanced SQL and Python concepts, but left the simplest question unanswered in both SQL and Python sections, creating a puzzling pattern of missing foundational tasks while excelling at complex ones. The Spark section showcases production-ready engineering practices including predicate pushdown, column pruning, and Delta selective overwrites. The candidate appears ready for a data engineering role with strong Spark focus, though the unanswered basic questions warrant clarification.",
+    "Pros/Strengths": "Outstanding Spark expertise with perfect scores across all optimization criteria, including clean code with proper use of replaceWhere for Delta overwrites and correct identification of repartition bottlenecks. Strong command of advanced SQL constructs (RANK window functions, correlated subqueries) and Pythonic patterns (list comprehensions, dictionary-based grouping with deduplication). Code across all sections is consistently well-structured, readable, and demonstrates practical engineering sensibility.",
+    "Cons/Weaknesses": "Both SQL Question 1 (basic GROUP BY with AVG) and Python Question 1 (summing even numbers) were left completely unanswered, costing 60 points on what should be the most straightforward tasks \u2014 this pattern is concerning and suggests either carelessness or an unexplained gap in fundamentals. The candidate lost 30% of available points in both SQL and Python sections solely due to these missing answers. No evidence of basic aggregation or simple filtering skills was demonstrated, which contrasts sharply with the advanced capabilities shown elsewhere."
+  },
+  "finalScore": 82.0,
+  "sectionResults": {
+    "SQL": 70.0,
+    "Spark": 100.0,
+    "Python": 70.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+        "Comments": "No answer provided. The markdown cell states 'Answer removed intentionally (wrong-1)' and there is no code cell between Question 1 and Question 2."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+        "Comments": "Correct solution. Uses TO_DATE for the pickup date, includes trip_distance, and applies RANK() with proper PARTITION BY date and ORDER BY trip_distance DESC."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day.",
+        "Comments": "Correct solution using a correlated subquery. Compares each trip's distance against the average trip distance for the same pickup day using TO_DATE on both sides. Produces the expected results."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) for predicate pushdown via the DataFrame API."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate uses .select('pickup_zip', 'tpep_pickup_datetime', 'fare_amount', 'trip_distance') to select only the required columns, demonstrating proper column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "All operations use Spark DataFrame API. No collect(), toPandas(), or Python loops are present anywhere in the solution."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filters use built-in Spark expressions: F.col('trip_distance') > 0 and F.col('fare_amount') >= 0. No UDFs used."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate correctly identifies repartition(5000) as a bottleneck, removes it, and suggests a reasonable alternative (repartition by pickup_date). Uses partitionBy in the write."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Correctly uses replaceWhere option with a date predicate to selectively overwrite only 2016 data in the Delta table, combined with partitionBy('pickup_date')."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "No answer provided. The notebook contains only a comment 'Answer removed intentionally (wrong-1)' with no code cell containing a solution between Question 1 and Question 2."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "Correct one-liner using list comprehension: [item for sublist in list_of_lists for item in sublist]. Produces the expected output [1, 2, 3, 4, 5]."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}. Partial marks: 5 for computing sum per tuple, 15 for correct mapping sum\u2192tuples, 15 for correct output for negative and zero sums.",
+        "Comments": "Excellent solution. Correctly computes the sum of each tuple (5/5), correctly groups tuples by their sum using a dictionary with sets to handle duplicates and converts to sorted lists (15/15), and correctly handles negative and zero sum grouping under 'negative' and 'zero' keys respectively (15/15). Output matches expected format."
+      }
+    ]
+  }
+}

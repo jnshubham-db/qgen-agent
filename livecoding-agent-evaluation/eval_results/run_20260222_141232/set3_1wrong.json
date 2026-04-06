@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates solid coding ability when they engage with problems, scoring full marks on 4 out of 6 answered questions across SQL and Python. However, a consistent pattern of leaving Question 1 unanswered in all three sections cost 85 points total, and the Spark section (35/100) reveals significant gaps in performance optimization knowledge. Overall readiness is questionable at approximately 58% aggregate, with strong fundamentals undermined by incomplete submissions and weak conceptual explanations.",
+    "Pros/Strengths": "Strong command of SQL window functions (RANK, nested AVG over GROUP BY), CTEs, and NULL handling, earning full marks on both attempted SQL questions. Python solutions are clean, efficient, and idiomatic \u2014 using O(n) set-based pair finding and an elegant counter-based parentheses validator. Demonstrated practical PySpark knowledge including explicit schema definition with nested types and broadcast join optimization patterns.",
+    "Cons/Weaknesses": "A critical pattern of unanswered first questions across all three sections (SQL Q1, Python Q1, Spark Q1) resulted in 85 lost points, suggesting either time management issues or gaps in foundational topics like subqueries and string parsing. The Spark section exposed a major weakness in explaining performance concepts \u2014 zero points earned on explanation components worth 30 points total, indicating the candidate can write code but struggles to articulate optimization rationale. Overall Spark proficiency at 35/100 is well below acceptable levels for a data engineering role requiring performance tuning expertise."
+  },
+  "finalScore": 56.0,
+  "sectionResults": {
+    "SQL": 70.0,
+    "Spark": 35.0,
+    "Python": 70.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Department average and filters. Partial: 15 for correct dept avg, 15 for filter salary > dept avg AND hire_date < 2023.",
+        "Comments": "No SQL code was provided. The answer was explicitly removed ('Answer removed intentionally (wrong-1)'). 0 points awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Orders vs returns per tier; return rate. Partial: 15 for correct counts per tier (handle NULLs), 10 for correct ratio, 5 for all 4 required columns.",
+        "Comments": "Excellent solution using two CTEs with a LEFT JOIN. NULL handling is correct (WHERE return_id IS NOT NULL for returns, COALESCE for the ratio). All 4 required columns are present with correct aliases. Full marks."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Total spending & ranking; tier average & difference. Partial: 15 for total spending per customer and rank, 20 for tier average & difference, 5 for all 5 required columns.",
+        "Comments": "Solution 1 is well-structured and correct. Uses RANK() window function partitioned by tier, and AVG(SUM(amount)) OVER (PARTITION BY tier) for tier average \u2014 both applied correctly over grouped results. All 5 required columns are present. The ordering by tier is a nice touch. Full marks."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Identify bottlenecks; replace Python UDFs and inefficient DF creation.",
+        "Comments": "The answer is marked as 'Answer removed intentionally (wrong-1)' \u2014 no solution was provided. No points can be awarded for an unanswered question."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 15.0,
+        "gradingCriteria": "Explain schema inference overhead; apply explicit nested schema.",
+        "Comments": "The candidate correctly defined an explicit nested schema with StructType and ArrayType (10 pts) and applied it using .schema(schema).json(path) (5 pts). However, no explanation was provided for why schema inference is slow (missing the full-scan overhead explanation, 0/10 pts)."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "BNLJ due to OR; optimize to equi-joins + union or common key.",
+        "Comments": "No written explanation of why BroadcastNestedLoopJoin causes a cartesian product or its performance impact (0/20 for explanation). The optimization approach of splitting OR into two equi-joins with left_anti + union is a valid strategy and uses broadcast joins appropriately (15/20 for implementation). The logical equivalence is approximately correct \u2014 the left_anti approach correctly partitions rows into key-matched and non-key-matched before joining on id, but there are potential issues with column alignment in the union and no verification of output correctness (5/10 for logical output)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Parse 'key=value' strings to list of dicts. String parsing logic (15), Dictionary creation (12), Correct structure (3).",
+        "Comments": "The candidate did not provide any solution. The function `parse_key_value_logs` is called but never defined. The markdown explicitly states 'Answer removed intentionally (wrong-1)'. No parsing logic, no dictionary creation, no correct output structure."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Pair-finding logic (15), Return only unique pairs (10), Pairs sorted ascending as tuples (5).",
+        "Comments": "Excellent solution using a set-based O(n) approach. Uses `seen` set for complement lookup, `res` set for uniqueness, and `tuple(sorted(...))` for ascending order. Produces correct output [(0, 4), (1, 3), (2, 2)]."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Track opening/closing correctly (20), Handle early closing ')' (15), Final validation returns correct boolean (5).",
+        "Comments": "Clean and efficient counter-based solution. Correctly increments/decrements for '('/')' respectively, returns False immediately if counter goes negative (handling early closing), and checks `bal == 0` at the end for final validation. Works correctly for both test cases."
+      }
+    ]
+  }
+}

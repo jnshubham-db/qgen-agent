@@ -10,6 +10,7 @@ This module provides REST API endpoints for:
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.iam import User as UserOut
@@ -23,7 +24,7 @@ from .agent_service import (
 )
 from .app_config import get_app_config
 from .config import conf
-from .dependencies import get_obo_ws
+from .dependencies import get_obo_ws, resolve_interviewer_email
 from .history_service import (
     count_executions,
     create_execution,
@@ -163,8 +164,6 @@ async def websocket_generate(
             running_id = get_running_execution_id()
             
             if running_id and running_id == execution_id:
-                # Execution is still running - reconnect to it
-                from .agent_service import resume_websocket_stream
                 execution_started = True
                 await resume_websocket_stream(websocket, execution_id)
             else:
@@ -207,12 +206,13 @@ async def websocket_generate(
             return
         
         execution_started = True
-        
-        # Run generation with WebSocket
+
+        interviewer_email = resolve_interviewer_email(dict(websocket.headers))
+
         if mock:
             await generate_mock_websocket(websocket, config)
         else:
-            await generate_with_websocket(websocket, config)
+            await generate_with_websocket(websocket, config, interviewer_email)
             
     except WebSocketDisconnect:
         # Client disconnected
@@ -374,6 +374,94 @@ async def delete_execution_record(execution_id: str) -> dict:
     if not deleted:
         raise HTTPException(status_code=404, detail="Execution not found")
     return {"success": True, "message": f"Execution {execution_id} deleted successfully"}
+
+
+def _extract_workspace_path(workspace_folder_url: str) -> str:
+    """Extract the raw workspace path from a full Databricks URL.
+
+    Input:  https://host/#workspace/Workspace/Shared/...
+    Output: /Workspace/Shared/...
+    """
+    if "#workspace" in workspace_folder_url:
+        return workspace_folder_url.split("#workspace", 1)[1]
+    return workspace_folder_url
+
+
+@api.get("/history/{execution_id}/rubric", operation_id="downloadRubric")
+async def download_rubric(execution_id: str):
+    """Download the rubric JSON for a completed execution."""
+    import base64
+
+    execution = get_execution(execution_id)
+    if not execution:
+        raise HTTPException(status_code=404, detail="Execution not found")
+
+    # Prefer stored rubric_url (has the exact workspace path)
+    rubric_path = ""
+    rubric_fname = execution.get("rubric_filename", "")
+    if execution.get("rubric_url"):
+        rubric_path = _extract_workspace_path(execution["rubric_url"])
+    elif execution.get("workspace_folder"):
+        ws_path = _extract_workspace_path(execution["workspace_folder"])
+        rubric_fname = rubric_fname or "rubric.json"
+        rubric_path = f"{ws_path.rstrip('/')}/{rubric_fname}"
+
+    if not rubric_path:
+        raise HTTPException(status_code=404, detail="No rubric path available for this execution")
+
+    try:
+        from .dependencies import get_workspace_client
+        from databricks.sdk.service.workspace import ExportFormat
+
+        ws = get_workspace_client()
+        resp = ws.workspace.export(rubric_path, format=ExportFormat.AUTO)
+        if resp.content:
+            content = base64.b64decode(resp.content)
+            download_name = rubric_fname or rubric_path.rsplit("/", 1)[-1] or "rubric.json"
+            return Response(
+                content=content,
+                media_type="application/json",
+                headers={"Content-Disposition": f'attachment; filename="{download_name}"'},
+            )
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Rubric not found: {e}")
+
+    raise HTTPException(status_code=404, detail="Rubric file is empty")
+
+
+@api.get("/history/{execution_id}/export-dbc", operation_id="exportDbc")
+async def export_dbc(execution_id: str):
+    """Export the workspace folder for a completed execution as a DBC archive."""
+    import base64
+
+    execution = get_execution(execution_id)
+    if not execution:
+        raise HTTPException(status_code=404, detail="Execution not found")
+
+    workspace_folder = execution.get("workspace_folder", "")
+    if not workspace_folder:
+        raise HTTPException(status_code=404, detail="No workspace folder for this execution")
+
+    ws_path = _extract_workspace_path(workspace_folder)
+
+    try:
+        from .dependencies import get_workspace_client
+        from databricks.sdk.service.workspace import ExportFormat
+
+        ws = get_workspace_client()
+        resp = ws.workspace.export(ws_path, format=ExportFormat.DBC)
+        if resp.content:
+            content = base64.b64decode(resp.content)
+            domain = ws_path.rstrip("/").split("/")[-1] or "notebooks"
+            return Response(
+                content=content,
+                media_type="application/octet-stream",
+                headers={"Content-Disposition": f'attachment; filename="{domain}.dbc"'},
+            )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to export DBC: {e}")
+
+    raise HTTPException(status_code=404, detail="Export returned empty content")
 
 
 # =============================================================================

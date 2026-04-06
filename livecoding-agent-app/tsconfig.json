@@ -26,7 +26,6 @@
   "include": [
     "src/livecoding_agent_app/ui",
     "vite.config.ts",
-    "orval.config.ts",
     "src/livecoding_agent_app/ui/types/vite-env.d.ts"
   ]
 }

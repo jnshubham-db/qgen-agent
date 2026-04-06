@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate scored 265/350 (75.7%) overall, with a perfect Spark optimization score but notable gaps in SQL and Python fundamentals. Performance was highly uneven \u2014 excelling at complex tasks (Spark optimizations, cancellation rate query, sorted filtering) while leaving basic questions unanswered or incorrect. The candidate appears well-suited for Spark/data engineering work but needs to strengthen core SQL and Python foundations.",
+    "Pros/Strengths": "Exceptional Spark knowledge demonstrated by a perfect 150/150, correctly identifying and implementing all six optimizations including UDF removal, schema definition, deduplication, and partitioned writes. When the candidate engages with problems, solutions are clean and efficient \u2014 Python Q3 used an elegant one-liner with sorted(), generators, and lambdas, while SQL Q3 showed proper GROUP BY logic with effective subquery-based filtering. Strong understanding of performance considerations across the stack.",
+    "Cons/Weaknesses": "A concerning pattern of leaving basic questions unanswered \u2014 both SQL Q1 (joins/filters) and Python Q1 (dictionary comprehension) were skipped, which are fundamental skills expected of any data engineer. The SQL Q2 window function had a critical error (missing PARTITION BY user_id), indicating incomplete understanding of a core SQL concept. Overall SQL score of 40/100 represents the most significant gap and suggests the candidate may struggle with day-to-day query writing tasks."
+  },
+  "finalScore": 75.0,
+  "sectionResults": {
+    "SQL": 40.0,
+    "Spark": 100.0,
+    "Python": 75.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of filters and Joins to find denylisted users - no partial credit needed.",
+        "Comments": "No answer provided. The candidate explicitly removed their answer, leaving the cell blank."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of window function(s) to find latest 2 bookings by user_id - no partial credit needed.",
+        "Comments": "The candidate used ROW_NUMBER() but failed to PARTITION BY user_id. The query ranks all bookings globally by date instead of per user, so it does not return the latest 2 bookings for each user_id. Also missing user_id in the output. Incorrect result."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Usage of Grouping and subqueries/CTE to find rate of bookings cancelled (Booking cancelled per day) with non denylisted records. Deduct -10 if more than 2 subqueries are used.",
+        "Comments": "Correct solution. Uses GROUP BY booking_date, properly filters out denylisted users and hotels with exactly 2 subqueries (no deduction), and correctly calculates the cancellation rate as cancelled/total rounded to 2 decimal places."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove UDF; use built-in functions",
+        "Comments": "Candidate correctly replaced the Python UDF with built-in Spark SQL functions using F.expr with substring, trim, and regexp_replace. This eliminates Python serialization overhead."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Provide schema while reading CSV",
+        "Comments": "Candidate defined an explicit StructType schema with appropriate data types and used .schema() instead of inferSchema, avoiding an extra Spark job for schema inference."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Add dropDuplicates on state column in states_df",
+        "Comments": "Candidate added dropDuplicates(['id']) on states_df and on the join result. While the deduplication is on 'id' (concat of state_shortcut and county) rather than directly on 'state', it effectively reduces duplicate rows and addresses the optimization concern."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove/Fix repartition",
+        "Comments": "Candidate uses repartition(spark.sparkContext.defaultParallelism) with a try/except fallback, demonstrating understanding that arbitrary repartitioning causes unnecessary shuffles. The comment acknowledges skipping is also valid."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Partition by state_shortcut",
+        "Comments": "Candidate correctly uses .partitionBy('state_shortcut') in the write operation as required."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Write to Delta/Parquet format",
+        "Comments": "Candidate writes output in Parquet format using .parquet(finalPath), which is an efficient columnar storage format as required."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Dictionary: True if value > threshold, else False \u2014 minimal time complexity.",
+        "Comments": "The candidate initialized an empty dictionary but never populated it. The comment 'Answer removed intentionally (wrong-1)' confirms no solution was provided. Output is {} instead of {0: False, 10: False, 15: True}."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Rotate list right by 2 positions.",
+        "Comments": "The solution cell correctly implements left rotation by 2 (matching the expected output [6, 10, 20, 30, 5, 8, 1, 2]) using an offset-based loop. The logic correctly wraps indices and produces the expected result."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 50.0,
+        "gradingCriteria": "Return a filtered and sorted list of 3-element sublists. Sort (30pts), Filter (10pts), Correct output (10pts), O(n^2) penalty (-10pts).",
+        "Comments": "Excellent solution. Uses sorted() with a generator expression to filter active tasks (task[2]) and sorts by priority descending using lambda. Output [[4, 5, True], [1, 3, True], [3, 2, True]] matches expected. Time complexity is O(n log n) via Timsort \u2014 no penalty. Full marks: 30 (sort) + 10 (filter) + 10 (output) = 50."
+      }
+    ]
+  }
+}

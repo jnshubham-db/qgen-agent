@@ -1,0 +1,112 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrated excellent technical proficiency across SQL, Python, and Spark, achieving near-perfect scores (100%, 100%, and ~86% respectively). Their strongest areas are SQL query construction and Python fundamentals, with solid Spark optimization skills as well. The only notable gap was a missing conceptual explanation of data skew in the Spark section, suggesting stronger coding execution than written communication of technical concepts.",
+    "Pros/Strengths": "Consistently clean, well-structured code across all three domains with correct logic and proper use of advanced features like window functions (DENSE_RANK), functional programming (lambda/reduce), and Spark optimizations (broadcast, salting). The candidate showed strong attention to edge cases, such as using COUNT(s.student_id) instead of COUNT(*) for proper NULL handling and targeting only skewed values with when()/otherwise() in the salting implementation. Overall technical depth is impressive and indicates readiness for a data engineering role.",
+    "Cons/Weaknesses": "The most significant gap was the missing written explanation of data skew and salting scenarios in the Spark section, which cost points and suggests the candidate may struggle to articulate optimization rationale to teammates or in design discussions. Minor Python style issues included a hacky trailing-comma workaround and hardcoded inputs rather than using input(), indicating room for improvement in writing production-quality code. No major conceptual or logical weaknesses were observed across the assessment."
+  },
+  "finalScore": 100.0,
+  "sectionResults": {
+    "SQL": 100.0,
+    "Spark": 100.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Teacher \u2194 students (left join semantics); NULLs if no students \u2014 no partial.",
+        "Comments": "Correct LEFT JOIN between teachers and students on teacher_id. All required columns are selected with proper aliases. Teachers without students will correctly show NULLs for student columns."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Totals and min/max/avg per teacher+subject; choose correct ORDER BY; NULLs when no students.",
+        "Comments": "Correct LEFT JOIN with GROUP BY on teacher_id, name, and subject_name. Aggregate functions COUNT(s.student_id), AVG, MAX, MIN are properly applied. The ORDER BY total_students DESC, teacher_id ASC produces the same result as the expected output. Teachers without students correctly show 0 for total_students and NULL for aggregate marks."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Average mark per teacher; rank teachers by average.",
+        "Comments": "Correct use of LEFT JOIN with GROUP BY and DENSE_RANK() window function. The ranking correctly uses ORDER BY AVG(s.mark) DESC, which matches the expected output pattern. NULL averages are correctly placed at the end with rank 8. The final ORDER BY rank ensures proper output ordering."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Remove additional broadcast during repartition",
+        "Comments": "Candidate correctly removed the unnecessary broadcast wrapping the repartitioned filtered_df. In the solution, filtered_df is repartitioned without broadcast."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Add repartition separately; choose correct number",
+        "Comments": "Candidate added repartition(1) separately, which is a reasonable choice given the very small filtered dataset (approximately 5 rows after filtering age > 30)."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast correct dataframe",
+        "Comments": "Candidate correctly broadcasts city_df (the small lookup table) in the final join using broadcast(city_df). Also correctly removed the unnecessary broadcast on avg_age_df."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain skew; when salting helps",
+        "Comments": "No written explanation provided. The question explicitly asked for a brief explanation of why salting helps with skewed data and a realistic scenario where salting is appropriate. The candidate only provided code without any explanation."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Identify correct salting column",
+        "Comments": "Candidate correctly identified 'lcd' as the skewed column and specifically targeted the skewed value 'yellow'."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Use salt factor with rand() e.g., floor(rand() * salt_factor)",
+        "Comments": "Candidate correctly used salt_factor = 2 with floor(rand() * salt_factor), which is the standard salting formula."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Apply salting formula to right rows using when()",
+        "Comments": "Candidate correctly used when() with isin() to apply salting only to the skewed rows ('yellow'), and used otherwise() to keep non-skewed values unchanged. The concat_ws approach properly creates salted keys."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Numbers divisible by 7 and not multiple of 5 in [2000, 3200] \u2014 comma-separated.",
+        "Comments": "Correct range (2000-3200 inclusive), correct divisibility logic (% 7 == 0 and % 5 != 0), and output is comma-separated. Minor trailing comma issue but the core logic and output format are acceptable."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Correct factorial computation (20 pts) + Uses lambda function (10 pts bonus)",
+        "Comments": "Correctly computes factorial of 8 as 40320 using reduce with lambda. Uses lambda for both the shortFact definition and the reduce operation, satisfying the bonus requirement."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Correct output via loops (15 pts) + Correct output via dict comprehension (25 pts)",
+        "Comments": "Part (a): Correctly builds dictionary using a for loop. Part (b): Correctly uses dictionary comprehension {i: i*i for i in range(1, n+1)}. Both produce the expected output {1: 1, 2: 4, 3: 9, 4: 16, 5: 25, 6: 36, 7: 49, 8: 64}."
+      }
+    ]
+  }
+}

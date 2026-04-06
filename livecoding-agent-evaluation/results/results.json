@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrated fragmented technical knowledge across SQL, Python, and Spark, scoring 0/100, 50/100, and ~37.5% respectively. While some foundational concepts are understood (recursion, broadcast joins, predicate pushdown), a recurring pattern of incomplete work and critical bugs suggests the candidate is not yet ready for a data engineering role. The complete absence of any SQL attempt is particularly concerning for a position that likely requires strong SQL proficiency.",
+    "Pros/Strengths": "The candidate showed solid understanding of specific concepts: a clean recursive implementation for natural number summation, correct use of broadcast joins for small lookup tables, and proper filter-before-join optimization in Spark. They demonstrated conceptual awareness of several optimization strategies (UDF replacement, glob pattern reads) even when implementation was incomplete, suggesting a foundation that could be developed further.",
+    "Cons/Weaknesses": "The SQL section was entirely unanswered, representing a critical gap in a core data engineering skill involving JOINs, window functions, and aggregations. In Python, a fundamental confusion between loop elements and indices (using iterated values as array indices) caused a complete failure on the pair-finding problem, revealing weak debugging skills. Across all sections, the candidate consistently left solution cells empty or incomplete, with syntax errors in Spark code and missing logic in Python, indicating difficulty translating conceptual understanding into working implementations."
+  },
+  "finalScore": 36.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 50.01,
+    "Python": 50.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Filters/Joins: free plan users watching multiple days \u2014 no partial credit.",
+        "Comments": "No solution provided. The code cell only contains a placeholder comment '-- Code here'."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Window function: most recent content per user \u2014 no partial credit.",
+        "Comments": "No solution provided. The code cell only contains a placeholder comment '-- Code here'."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Window functions + subqueries: most watching users.",
+        "Comments": "No solution provided. The code cell only contains a placeholder comment '-- Code here'."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explicit schema instead of inferSchema",
+        "Comments": "The candidate still uses inferSchema=True in the read statement. No explicit schema (StructType) is defined anywhere in the code."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Read directory/array of file paths vs multiple union()",
+        "Comments": "The candidate replaced the multiple union reads with a glob pattern: part-000[0,2,3,4]. Although the original union code is still present and the line has a syntax issue (stray '1'), the optimization intent and approach are correct."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove coalesce",
+        "Comments": "The coalesce(1) call is still present in the code and not commented out or removed."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Use withColumns/select() vs multiple withColumn()",
+        "Comments": "The candidate still uses multiple chained .withColumn() calls. No use of withColumns() or a consolidated select() statement."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Avoid UDFs",
+        "Comments": "The UDF delay_label is still defined and used. The candidate left a comment '1 replace the UDF with case when etc' indicating awareness but did not implement the replacement with built-in Spark functions like F.when()."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast join for small lookup tables",
+        "Comments": "The candidate correctly uses broadcast(carrier_lookup) in the join, which is the right optimization for a small lookup table."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Filter before join (predicate pushdown)",
+        "Comments": "The candidate applies the filter (DepDelay > 10) to create finalDF before performing the join with carrier_lookup. This correctly implements predicate pushdown / filter-before-join."
+      },
+      {
+        "questionNumber": 8,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove unnecessary repartition while write",
+        "Comments": "No explicit removal of unnecessary repartition is demonstrated in the write operation. The write statement itself is also syntactically incorrect (outputPath.write instead of a DataFrame reference)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Mask every character with '*' except first/last and unique characters",
+        "Comments": "The solution correctly masks all characters except the first and last (earning 20 points). However, it does not preserve characters that appear only once in the string. For example, 'apple' returns 'a***e' instead of 'a**le', and 'hello' returns 'h***o' instead of 'he**o'. Missing the unique character logic costs 10 points."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Sum of first n natural numbers \u2014 full credit for correct solution",
+        "Comments": "Correct recursive implementation. Base case (n <= 0 returns 0) and recursive case (n + sum_natural(n-1)) are both correct. sum_natural(5) correctly returns 15. Bonus: uses recursion as encouraged."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Unique pairs summing to target \u2014 10 pts for sorting, 30 pts for correct output",
+        "Comments": "The solution has a critical bug: `number_set.add(lst[i])` treats the loop variable `i` (which is an element, not an index) as an index into `lst`, causing incorrect behavior and potential IndexError. The approach does not use sorting (no credit for that criterion). The output is incorrect \u2014 it would not produce the expected set of unique pairs. Additionally, the function returns a list of sets rather than a single set of tuples."
+      }
+    ]
+  }
+}

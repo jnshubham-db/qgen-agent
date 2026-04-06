@@ -1,11 +1,16 @@
+from pathlib import Path
 from typing import Annotated, Optional
 
 from databricks.sdk import WorkspaceClient
 from dotenv import load_dotenv
 from fastapi import Header
 
-# Load environment variables from .env file
-load_dotenv()
+_project_root = Path(__file__).parent.parent.parent.parent
+_env_file = _project_root / ".env"
+if _env_file.exists():
+    load_dotenv(dotenv_path=_env_file)
+else:
+    load_dotenv()
 
 # Cached workspace client for non-OBO use
 _workspace_client: Optional[WorkspaceClient] = None
@@ -26,6 +31,19 @@ def get_workspace_client() -> WorkspaceClient:
         _workspace_client = WorkspaceClient()
     
     return _workspace_client
+
+
+def resolve_interviewer_email(headers: dict) -> str:
+    """Resolve interviewer email from request headers or Databricks WorkspaceClient."""
+    email = headers.get("x-forwarded-email", "")
+    if email:
+        return email
+    try:
+        ws = get_workspace_client()
+        me = ws.current_user.me()
+        return me.user_name or me.display_name or ""
+    except Exception:
+        return ""
 
 
 def get_obo_ws(

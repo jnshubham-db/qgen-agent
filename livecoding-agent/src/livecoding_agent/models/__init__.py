@@ -7,7 +7,7 @@ Models are organized into submodules:
 - dataset: Dataset-related models (ColumnSchema, TableSchema, DatasetSchema, etc.)
 - questions: Question-related models (QuestionAnswer, QuestionConfig, etc.)
 - config: AgentConfig
-- output: Output models (NotebookOutput, ValidationResult, AgentOutput)
+- output: Output models (NotebookOutput, AgentOutput)
 """
 
 # Enums
@@ -46,7 +46,6 @@ from .config import AgentConfig
 # Output models
 from .output import (
     NotebookOutput,
-    ValidationResult,
     AgentOutput,
 )
 
@@ -76,6 +75,5 @@ __all__ = [
     "AgentConfig",
     # Output models
     "NotebookOutput",
-    "ValidationResult",
     "AgentOutput",
 ]

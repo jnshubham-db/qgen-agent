@@ -182,6 +182,77 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* ============================================================================
+   Evaluation Mode - Orange Color Scheme Override
+   Applied via .eval-mode class on <html>
+   ============================================================================ */
+
+.eval-mode {
+  --primary: oklch(0.65 0.18 55);
+  --primary-foreground: oklch(0.985 0 0);
+
+  --secondary: oklch(0.95 0.02 55);
+  --secondary-foreground: oklch(0.25 0.05 55);
+
+  --muted: oklch(0.95 0.01 55);
+  --muted-foreground: oklch(0.45 0.03 55);
+
+  --accent: oklch(0.92 0.04 55);
+  --accent-foreground: oklch(0.25 0.1 55);
+
+  --info: oklch(0.65 0.15 55);
+  --info-foreground: oklch(0.985 0 0);
+
+  --border: oklch(0.88 0.02 55);
+  --input: oklch(0.88 0.02 55);
+  --ring: oklch(0.65 0.18 55);
+
+  --sidebar-background: oklch(0.985 0.005 55);
+  --sidebar-foreground: oklch(0.35 0.05 55);
+  --sidebar-border: oklch(0.9 0.02 55);
+  --sidebar-accent: oklch(0.65 0.18 55);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+
+  --chart-1: oklch(0.65 0.18 55);
+  --chart-2: oklch(0.55 0.14 40);
+  --chart-3: oklch(0.50 0.16 70);
+  --chart-4: oklch(0.60 0.12 30);
+  --chart-5: oklch(0.55 0.18 85);
+}
+
+.eval-mode.dark, .dark.eval-mode {
+  --primary: oklch(0.72 0.18 55);
+  --primary-foreground: oklch(0.12 0.02 55);
+
+  --secondary: oklch(0.22 0.03 55);
+  --secondary-foreground: oklch(0.93 0.01 55);
+
+  --muted: oklch(0.22 0.02 55);
+  --muted-foreground: oklch(0.65 0.03 55);
+
+  --accent: oklch(0.25 0.05 55);
+  --accent-foreground: oklch(0.93 0.01 55);
+
+  --info: oklch(0.55 0.13 55);
+  --info-foreground: oklch(0.93 0 0);
+
+  --border: oklch(0.28 0.03 55);
+  --input: oklch(0.28 0.03 55);
+  --ring: oklch(0.72 0.18 55);
+
+  --sidebar-background: oklch(0.1 0.015 55);
+  --sidebar-foreground: oklch(0.75 0.02 55);
+  --sidebar-border: oklch(0.25 0.025 55);
+  --sidebar-accent: oklch(0.72 0.18 55);
+  --sidebar-accent-foreground: oklch(0.12 0.02 55);
+
+  --chart-1: oklch(0.72 0.18 55);
+  --chart-2: oklch(0.55 0.14 40);
+  --chart-3: oklch(0.50 0.16 70);
+  --chart-4: oklch(0.60 0.12 30);
+  --chart-5: oklch(0.55 0.18 85);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -192,60 +263,8 @@
 }
 
 /* ============================================================================
-   Custom Utilities
-   ============================================================================ */
-
-@layer utilities {
-  /* Scrollbar styling */
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: var(--muted) transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: var(--muted);
-    border-radius: 3px;
-  }
-
-  /* Gradient text */
-  .text-gradient {
-    background: linear-gradient(135deg, var(--primary), var(--accent));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  /* Glow effects */
-  .glow-primary {
-    box-shadow: 0 0 20px oklch(0.55 0.15 180 / 0.3);
-  }
-
-  .dark .glow-primary {
-    box-shadow: 0 0 20px oklch(0.65 0.18 180 / 0.3);
-  }
-}
-
-/* ============================================================================
    Animation Keyframes
    ============================================================================ */
-
-@keyframes pulse-slow {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
-  }
-}
 
 @keyframes slide-in-right {
   from {
@@ -258,25 +277,6 @@
   }
 }
 
-@keyframes slide-in-left {
-  from {
-    transform: translateX(-100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-.animate-pulse-slow {
-  animation: pulse-slow 2s ease-in-out infinite;
-}
-
 .animate-slide-in-right {
   animation: slide-in-right 0.3s ease-out;
-}
-
-.animate-slide-in-left {
-  animation: slide-in-left 0.3s ease-out;
 }

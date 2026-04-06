@@ -1,0 +1,112 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrated excellent technical proficiency across SQL, Python, and Spark, achieving near-perfect scores (100%, 100%, and ~86% respectively). Coding skills are consistently strong with correct implementations across all domains, from SQL window functions to Spark salting to Python lambda expressions. The only gap was a missing conceptual explanation in the Spark section, suggesting the candidate is highly implementation-focused but may occasionally overlook theoretical components.",
+    "Pros/Strengths": "Consistently clean, well-structured code across all three sections with correct logic and no functional errors. Strong command of advanced techniques including DENSE_RANK window functions, broadcast join optimization, salting for skew mitigation, and Pythonic patterns like reduce with lambda and dictionary comprehensions. Excellent understanding of join semantics and NULL handling demonstrated across both SQL and Spark contexts.",
+    "Cons/Weaknesses": "Failed to provide the explicitly requested written explanation of data skew and salting in the Spark section, which was the only point deduction across the entire assessment. This suggests a tendency to prioritize code implementation over articulating conceptual understanding, which could be a concern for roles requiring documentation or mentoring. Minor formatting issues in Python output (trailing comma) indicate slightly less attention to edge-case polish."
+  },
+  "finalScore": 100.0,
+  "sectionResults": {
+    "SQL": 100.0,
+    "Spark": 100.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Teacher \u2194 students (left join semantics); NULLs if no students \u2014 no partial.",
+        "Comments": "Correct LEFT JOIN between teachers and students on teacher_id. All required columns are selected with proper aliases. Teachers without students correctly show NULLs."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Totals and min/max/avg per teacher+subject; choose correct ORDER BY; NULLs when no students.",
+        "Comments": "Correct LEFT JOIN with GROUP BY on teacher_id, name, subject_name. Aggregate functions COUNT, AVG, MAX, MIN are properly applied on student columns. ORDER BY total_students DESC, teacher_id ASC produces the same result as the expected output. NULL values correctly appear for teachers with no students."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Average mark per teacher; rank teachers by average.",
+        "Comments": "Correct use of DENSE_RANK() window function with ORDER BY AVG(s.mark) DESC. LEFT JOIN ensures all teachers appear including those without students. NULLs are ranked last as expected. Output matches the expected result exactly."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Remove additional broadcast during repartition",
+        "Comments": "In the Solution cell, the candidate correctly removed the broadcast wrapping the repartition. filtered_df = filtered_df.repartition(1) without broadcast."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Add repartition separately; choose correct number",
+        "Comments": "Candidate repartitions to 1 partition, which is reasonable for the very small filtered dataset. Repartition is applied separately and correctly."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast correct dataframe",
+        "Comments": "Candidate correctly broadcasts city_df (the small reference table) and removed the incorrect broadcast of avg_age_df from the original code."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain skew; when salting helps",
+        "Comments": "No written explanation provided about data skew or when salting is an appropriate solution. The question explicitly asked for a brief explanation."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Identify correct salting column",
+        "Comments": "Correctly identified 'lcd' as the column with skew and targeted 'yellow' as the skewed value based on the count distribution."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Use salt factor with rand() e.g., floor(rand() * salt_factor)",
+        "Comments": "Correctly used floor(rand() * salt_factor) with salt_factor = 2 to generate random salt values."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Apply salting formula to right rows using when()",
+        "Comments": "Correctly used when() with isin() to apply salting only to skewed rows ('yellow'), and otherwise() to keep non-skewed values unchanged. Used concat_ws to combine the original value with the salt."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Numbers divisible by 7 and not multiple of 5 in [2000, 3200] \u2014 comma-separated.",
+        "Comments": "Correct range and conditions. Output has a trailing comma which is a very minor formatting issue, but the logic and result are correct."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Factorial using lambda. 20 pts for correct computation, 10 pts bonus for lambda.",
+        "Comments": "Correctly computes factorial of 8 as 40320 using reduce with a lambda function. Both the computation (20 pts) and lambda usage (10 pts) criteria are met."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Dictionary of squares 1..n via loops (15 pts) and dict comprehension (25 pts).",
+        "Comments": "Part (a) correctly builds the dictionary using a for loop. Part (b) correctly uses a dictionary comprehension. Both produce the expected output."
+      }
+    ]
+  }
+}

@@ -5,9 +5,10 @@ description = "Q-gen Agent: Full-stack React + FastAPI app for LiveCoding Agent"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    # === THE KEY DEPENDENCY ===
-    # This declares the agent as a dependency, resolved from workspace during dev
+    # === THE KEY DEPENDENCIES ===
+    # These declare workspace agents as dependencies, resolved from workspace during dev
     "livecoding-agent",
+    "evaluation-agent",
     
     # App-specific dependencies
     "fastapi>=0.119.0",
@@ -15,6 +16,7 @@ dependencies = [
     "uvicorn>=0.37.0",
     "databricks-sdk>=0.74.0",
     "python-dotenv>=1.0.0",
+    "python-multipart>=0.0.9",
     # WebSocket support is built into FastAPI/Starlette - no additional dependencies needed
 ]
 
@@ -41,3 +43,4 @@ include = ["src/livecoding_agent_app/**/*.py"]
 # This allows the app to import from livecoding-agent locally without needing a wheel
 [tool.uv.sources]
 livecoding-agent = { workspace = true }
+evaluation-agent = { workspace = true }

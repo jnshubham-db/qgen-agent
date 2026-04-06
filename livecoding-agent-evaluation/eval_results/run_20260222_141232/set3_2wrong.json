@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate achieved scores of 60/100 (SQL), 70/100 (Python), and 35/100 (Spark), averaging approximately 55%. A consistent pattern of unanswered first questions across all three sections cost 85 points total, significantly dragging down an otherwise capable performance. The candidate is not yet ready for the role given the weak Spark optimization knowledge and incomplete submissions, but shows potential in algorithmic problem-solving and advanced SQL.",
+    "Pros/Strengths": "When the candidate provided solutions, they were often excellent \u2014 scoring full marks on SQL window functions (Q3: 40/40), Python set-based pair finding (Q2: 30/30), and parentheses validation (Q3: 40/40). The candidate demonstrates strong algorithmic thinking with efficient O(n) approaches and clean, Pythonic code, as well as proficiency with advanced SQL concepts like nested window functions and CTEs. Schema definition skills in Spark were solid, correctly handling nested StructType and ArrayType structures.",
+    "Cons/Weaknesses": "The most critical issue is that Question 1 was unanswered in all three sections, suggesting either time management problems or gaps in foundational topics (string parsing, UDF optimization, department-level SQL filtering). Spark was the weakest area at 35/100, with the candidate consistently failing to provide required written explanations for optimization concepts (schema inference overhead, BNLJ cartesian product impact) and producing logically flawed implementations. Attention to detail is a concern, evidenced by a syntax error in SQL Q2 that prevented execution and incorrect left_anti join logic in Spark Q3."
+  },
+  "finalScore": 53.0,
+  "sectionResults": {
+    "SQL": 60.0,
+    "Spark": 35.0,
+    "Python": 70.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Department average and filters. Correct department average calculation (15 pts) + Filter salary > dept avg AND hire_date < 2023 (15 pts)",
+        "Comments": "No answer provided. The candidate explicitly states 'Answer removed intentionally (wrong-1)' with no SQL code."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Correct counts per tier handling NULLs (15 pts), correct ratio returns/orders (10 pts), all 4 required columns (5 pts)",
+        "Comments": "The logic is entirely correct: separate CTEs for order counts and return counts, LEFT JOIN to handle tiers with no returns, COALESCE for NULL handling, and proper ratio calculation. All 4 columns are present. However, there is a critical syntax error ('SELEC' instead of 'SELECT') that would prevent the query from executing. Deducting 10 points for the syntax error that makes the query non-functional."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Total spending per customer and rank within tier (15 pts), tier average & difference from average (20 pts), all 5 required columns (5 pts)",
+        "Comments": "Solution 1 is excellent. Uses a CTE with nested window functions: RANK() OVER (PARTITION BY tier ORDER BY SUM(amount) DESC) for ranking and AVG(SUM(amount)) OVER (PARTITION BY tier) for tier average. All 5 required columns are correctly produced. The diff_from_tier_avg is properly computed. Solution 2 has an alias reference issue but Solution 1 is fully correct."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Identify bottlenecks; replace Python UDFs and inefficient DF creation.",
+        "Comments": "The candidate's answer is 'Answer removed intentionally (wrong-1)' \u2014 no solution was provided. No identification of UDF serialization issues or inefficient DataFrame creation, and no native Spark function replacements."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 15.0,
+        "gradingCriteria": "Explain schema inference overhead; apply explicit nested schema.",
+        "Comments": "The candidate correctly defined an explicit nested schema with StructType, ArrayType, and StringType (10 pts) and applied it before reading via .schema(schema).json(path) (5 pts). However, no explanation was provided for why schema inference is slow/requires a full scan of the data (0 of 10 pts)."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "BNLJ due to OR; optimize to equi-joins + union or common key.",
+        "Comments": "No written explanation of why BroadcastNestedLoopJoin causes a cartesian product and its performance impact (0 of 20 pts). The optimization approach of splitting into two equi-joins with broadcast hints and unioning results is conceptually sound (15 of 20 pts for implementation, reduced due to logical flaws in the left_anti approach which may not correctly replicate OR-join semantics). The logical output equivalence is questionable \u2014 the left_anti on keys doesn't properly handle rows that could match on both conditions (5 of 10 pts)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Parse 'key=value' strings to list of dicts. Requires string parsing logic (15), dictionary creation (12), and correct return structure (3).",
+        "Comments": "The candidate never defines the function `parse_key_value_logs`. The markdown states 'Answer removed intentionally (wrong-1)'. No parsing logic, no dictionary creation, and no output structure exists. The code cell would raise a NameError."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Find all pairs that sum to target (unique, sorted). Pair-finding logic (15), unique pairs (10), sorted ascending tuples (5).",
+        "Comments": "Correct set-based approach. Uses `seen` set to find complements efficiently (O(n)), stores results in a set for uniqueness, and uses `tuple(sorted(...))` to ensure ascending order within each pair. All criteria met despite the intentionally broken markdown comment above the code cell."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Balanced parentheses validation. Track opening/closing (20), handle early closing (15), final validation returns correct boolean (5).",
+        "Comments": "Clean counter-based solution. Correctly increments/decrements balance counter, returns False immediately on negative balance (early closing detection), and checks `bal == 0` at the end for unmatched opening parens. Handles both test cases correctly."
+      }
+    ]
+  }
+}

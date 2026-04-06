@@ -1,0 +1,45 @@
+{
+  "set": 1,
+  "variant": "1wrong",
+  "dbc_file": "set1_1wrong.dbc",
+  "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/1wrong",
+  "total_issues": 3,
+  "issue_types": [
+    "removed_answer"
+  ],
+  "affected_questions": [
+    "1"
+  ],
+  "files": [
+    {
+      "file": "01 SQL.py",
+      "issue_count": 1,
+      "issue_types": [
+        "removed_answer"
+      ],
+      "affected_questions": [
+        "1"
+      ]
+    },
+    {
+      "file": "02 Python.py",
+      "issue_count": 1,
+      "issue_types": [
+        "removed_answer"
+      ],
+      "affected_questions": [
+        "1"
+      ]
+    },
+    {
+      "file": "03 Optimization.py",
+      "issue_count": 1,
+      "issue_types": [
+        "removed_answer"
+      ],
+      "affected_questions": [
+        "none"
+      ]
+    }
+  ]
+}

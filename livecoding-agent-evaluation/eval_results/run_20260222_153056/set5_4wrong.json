@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates a highly polarized skill profile: a perfect score on Spark optimization (120/120) contrasts sharply with zero scores on both SQL (0/100) and Python (0/100). While fragments of correct logic appear in the SQL and Python sections (window functions, list comprehensions), syntax errors and missing answers rendered them non-executable. The candidate's readiness is questionable given that only one-third of the assessment was completed successfully.",
+    "Pros/Strengths": "Exceptional Spark expertise demonstrated through correct implementation of filter pushdown, column pruning, DataFrame API best practices, built-in DQ expressions, sensible partitioning, and Delta selective overwrite using replaceWhere\u2014all with clean, well-commented code. The few attempted SQL and Python answers show conceptual understanding of window functions (RANK with PARTITION BY) and Pythonic constructs (nested list comprehensions), suggesting foundational knowledge exists beneath the incomplete submissions.",
+    "Cons/Weaknesses": "Four out of six SQL and Python questions were completely unanswered, and the two that were attempted contained syntax errors ('SELEC' instead of 'SELECT', stray 'this_is_invalid =' statements) that prevented execution. The submission pattern with 'Answer removed intentionally' markers raises concerns about time management, attention to detail, or submission discipline. Core SQL skills (aggregations, subqueries) and Python fundamentals (functions, dictionaries) remain undemonstrated, which are essential competencies for a data engineering role."
+  },
+  "finalScore": 40.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 100.0,
+    "Python": 0.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+        "Comments": "No SQL code provided for this question. The markdown cell contains only comments indicating the answer was intentionally removed."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+        "Comments": "The query logic is correct \u2014 uses RANK() with PARTITION BY TO_DATE(tpep_pickup_datetime) ORDER BY trip_distance DESC. However, the query has a fatal syntax error: 'SELEC' instead of 'SELECT', which would prevent execution. Since this is an all-or-nothing question, 0 points awarded."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day.",
+        "Comments": "No SQL code provided for this question. The markdown cell indicates the answer was intentionally removed."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) which is a DataFrame API filter enabling predicate pushdown."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate uses .select() with only the 4 required columns (pickup_zip, tpep_pickup_datetime, fare_amount, trip_distance), properly implementing column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "All operations use DataFrame API throughout. No collect(), toPandas(), or Python loops present in the solution."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filters use built-in Spark column expressions: F.col('trip_distance') > 0 and F.col('fare_amount') >= 0. No UDFs used."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate explicitly explains avoiding extreme repartition values like repartition(5000), comments out unnecessary repartition, and uses partitionBy('pickup_date') for the write which is reasonable."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Correctly uses replaceWhere option with Delta format to selectively overwrite only 2016 data: .option('replaceWhere', \"pickup_date >= '2016-01-01' AND pickup_date < '2017-01-01'\"). This is the recommended Delta approach."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "No valid answer provided. The question markdown contains only a syntax error ('this_is_invalid =') and a comment stating the answer was removed. No code cell exists between Q1 and Q2."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "The candidate wrote a correct list comprehension (`[item for sublist in list_of_lists for item in sublist]`), but the same cell also contains `this_is_invalid =` which is a syntax error, making the entire cell non-executable. Since the rubric specifies no partial credit (all-or-nothing), 0 points awarded."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}.",
+        "Comments": "No answer provided. The question markdown contains only a comment stating 'Answer removed intentionally (wrong-3)' and there are no code cells after this question. No partial credit can be awarded for any of the sub-criteria (sum computation, mapping, negative/zero handling)."
+      }
+    ]
+  }
+}

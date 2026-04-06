@@ -1,0 +1,137 @@
+{
+  "skill_name": "livecoding-evaluator",
+  "evals": [
+    {
+      "id": 1,
+      "name": "set1-fullcorrect",
+      "prompt": "Please evaluate candidate 'Alex Chen' using rubric set 1. Read the following notebook files (treat them as if they're already in the Databricks workspace, skip the workspace discovery step and read them directly from disk):\n- SQL notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 1/fullcorrect/01 SQL.py\n- Python notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 1/fullcorrect/02 Python.py\n- Spark notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 1/fullcorrect/03 Optimization.py\n- Rubric: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-evaluation-skill/rubrics/set_1.json\n\nRun the full evaluation workflow and generate the evaluation notebook. Save the output notebook as AlexChen_Evaluation.py in the outputs directory.",
+      "expected_output": "Final score ~91 (tolerance ±10). SQL ~70, Python ~100, Spark ~100. Output is a Databricks .py notebook with markdown cells, editable score dicts, recalculation cell, and CSV export cell.",
+      "ground_truth": {
+        "finalScore": 91,
+        "sectionResults": { "SQL": 70, "Python": 100, "Spark": 100 }
+      },
+      "assertions": [
+        {
+          "name": "final_score_within_10_of_91",
+          "description": "scores.json finalScore is between 81 and 100"
+        },
+        {
+          "name": "sql_score_within_15_of_70",
+          "description": "SQL section score is between 55 and 85"
+        },
+        {
+          "name": "python_score_within_15_of_100",
+          "description": "Python section score is between 85 and 100"
+        },
+        {
+          "name": "spark_score_within_15_of_100",
+          "description": "Spark section score is between 85 and 100"
+        },
+        {
+          "name": "notebook_format_valid",
+          "description": "AlexChen_Evaluation.py starts with '# Databricks notebook source'"
+        },
+        {
+          "name": "has_editable_score_dicts",
+          "description": "Notebook contains sql_scores, python_scores, and spark_scores variables"
+        },
+        {
+          "name": "has_recalculation_cell",
+          "description": "Notebook contains a section_score function for recalculating scores"
+        },
+        {
+          "name": "has_csv_export_cell",
+          "description": "Notebook contains dbfs_path and csv export logic"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "set1-partial-wrong",
+      "prompt": "Please evaluate candidate 'Jordan Lee' using rubric set 1. Read the following notebook files (treat them as if they're already in the Databricks workspace, skip the workspace discovery step and read them directly from disk):\n- SQL notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 1/3wrong/01 SQL.py\n- Python notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 1/3wrong/02 Python.py\n- Spark notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 1/3wrong/03 Optimization.py\n- Rubric: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-evaluation-skill/rubrics/set_1.json\n\nRun the full evaluation workflow and generate the evaluation notebook. Save the output notebook as JordanLee_Evaluation.py in the outputs directory.",
+      "expected_output": "Final score ~60 (tolerance ±10). SQL ~40, Python ~25, Spark ~100. Evaluator should identify wrong answers and award 0 or partial credit.",
+      "ground_truth": {
+        "finalScore": 60,
+        "sectionResults": { "SQL": 40, "Python": 25, "Spark": 100 }
+      },
+      "assertions": [
+        {
+          "name": "final_score_within_10_of_60",
+          "description": "scores.json finalScore is between 50 and 70"
+        },
+        {
+          "name": "sql_score_within_15_of_40",
+          "description": "SQL section score is between 25 and 55"
+        },
+        {
+          "name": "python_score_within_15_of_25",
+          "description": "Python section score is between 10 and 40"
+        },
+        {
+          "name": "spark_score_within_15_of_100",
+          "description": "Spark section score is between 85 and 100"
+        },
+        {
+          "name": "notebook_format_valid",
+          "description": "JordanLee_Evaluation.py starts with '# Databricks notebook source'"
+        },
+        {
+          "name": "has_editable_score_dicts",
+          "description": "Notebook contains sql_scores, python_scores, and spark_scores variables"
+        },
+        {
+          "name": "has_recalculation_cell",
+          "description": "Notebook contains a section_score function for recalculating scores"
+        },
+        {
+          "name": "has_csv_export_cell",
+          "description": "Notebook contains dbfs_path and csv export logic"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "set2-fullcorrect",
+      "prompt": "Please evaluate candidate 'Sam Rivera' using rubric set 2. Read the following notebook files (treat them as if they're already in the Databricks workspace, skip the workspace discovery step and read them directly from disk):\n- SQL notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 2/fullcorrect/01 SQL.py\n- Python notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 2/fullcorrect/02 Python.py\n- Spark notebook: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-agent-evaluation/tests/testData/notebooks/Set 2/fullcorrect/03 Optimization.py\n- Rubric: /Users/shubham.j/Documents/CF/LiveCodingAgent/livecoding-evaluation-skill/rubrics/set_2.json\n\nRun the full evaluation workflow and generate the evaluation notebook. Save the output notebook as SamRivera_Evaluation.py in the outputs directory.",
+      "expected_output": "Final score ~100 (tolerance ±10). All sections near-perfect. Uses set_2.json rubric criteria.",
+      "ground_truth": {
+        "finalScore": 100,
+        "sectionResults": { "SQL": 100, "Python": 100, "Spark": 100 }
+      },
+      "assertions": [
+        {
+          "name": "final_score_within_10_of_100",
+          "description": "scores.json finalScore is between 90 and 100"
+        },
+        {
+          "name": "sql_score_within_15_of_100",
+          "description": "SQL section score is between 85 and 100"
+        },
+        {
+          "name": "python_score_within_15_of_100",
+          "description": "Python section score is between 85 and 100"
+        },
+        {
+          "name": "spark_score_within_15_of_100",
+          "description": "Spark section score is between 85 and 100"
+        },
+        {
+          "name": "notebook_format_valid",
+          "description": "SamRivera_Evaluation.py starts with '# Databricks notebook source'"
+        },
+        {
+          "name": "has_editable_score_dicts",
+          "description": "Notebook contains sql_scores, python_scores, and spark_scores variables"
+        },
+        {
+          "name": "has_recalculation_cell",
+          "description": "Notebook contains a section_score function for recalculating scores"
+        },
+        {
+          "name": "has_csv_export_cell",
+          "description": "Notebook contains dbfs_path and csv export logic"
+        }
+      ]
+    }
+  ]
+}

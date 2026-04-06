@@ -45,33 +45,27 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-# Module-level storage for the configured LLM endpoint
 _configured_llm_endpoint: str | None = None
 
 
+def _normalize_endpoint(endpoint: str) -> str:
+    """Ensure endpoint has the 'databricks/' prefix."""
+    return endpoint if endpoint.startswith("databricks/") else f"databricks/{endpoint}"
+
+
 def get_workspace_client() -> WorkspaceClient:
-    """Get a configured Databricks WorkspaceClient.
-    Uses env variable DATABRICKS_CONFIG_PROFILE to get the profile name.
-    And workspaceClient() default uses profile name."""
+    """Get a configured Databricks WorkspaceClient."""
     return WorkspaceClient()
 
 
 def get_configured_llm_endpoint() -> str:
     """Get the LLM endpoint that was configured via configure_dspy().
-    
+
     Returns:
         The full endpoint name (e.g., 'databricks/databricks-claude-opus-4-5')
         or the settings default if not yet configured.
     """
-    global _configured_llm_endpoint
-    if _configured_llm_endpoint:
-        return _configured_llm_endpoint
-    
-    # Fall back to settings
-    endpoint = settings.databricks_llm_endpoint
-    if not endpoint.startswith("databricks/"):
-        endpoint = f"databricks/{endpoint}"
-    return endpoint
+    return _configured_llm_endpoint or _normalize_endpoint(settings.databricks_llm_endpoint)
 
 
 def configure_dspy() -> dspy.LM:
@@ -84,24 +78,18 @@ def configure_dspy() -> dspy.LM:
 
     Returns:
         The configured DSPy LM instance.
-        
+
     Note:
         The endpoint name is stored and can be retrieved via get_configured_llm_endpoint().
     """
     global _configured_llm_endpoint
     from .logger import log_info
-    
-    endpoint = settings.databricks_llm_endpoint
-    if not endpoint.startswith("databricks/"):
-        endpoint = f"databricks/{endpoint}"
-    
-    # Store for later access
+
+    endpoint = _normalize_endpoint(settings.databricks_llm_endpoint)
     _configured_llm_endpoint = endpoint
 
     lm = dspy.LM(model=endpoint)
     dspy.configure(lm=lm)
-    
-    # Log the configured LLM to console
     log_info(f"[blue]DSPy LLM:[/blue] {endpoint}")
-    
+
     return lm

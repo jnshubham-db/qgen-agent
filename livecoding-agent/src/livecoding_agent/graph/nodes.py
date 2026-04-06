@@ -6,7 +6,7 @@ Each branch is independent after dataset generation.
 Includes streaming event emission for DSPy Chain-of-Thought reasoning.
 """
 
-from typing import Literal
+from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -32,6 +32,38 @@ from ..tools.databricks_validation import (
     SQLValidationTool,
 )
 from .state import AgentState, SectionState
+
+
+@dataclass(frozen=True)
+class _SectionBranchConfig:
+    """Parametric configuration for a section branch (SQL/Python/Spark)."""
+    section_name: str
+    state_key: str
+    generator_cls: type
+    validation_tool_cls: type
+    fixer_cls: type
+    config_attr: str
+    uses_schema: bool = True
+
+
+_SQL_BRANCH = _SectionBranchConfig(
+    section_name="SQL", state_key="sql",
+    generator_cls=SQLGenerator, validation_tool_cls=SQLValidationTool,
+    fixer_cls=SQLCodeFixer, config_attr="sql_questions",
+)
+
+_PYTHON_BRANCH = _SectionBranchConfig(
+    section_name="Python", state_key="python",
+    generator_cls=PythonGenerator, validation_tool_cls=PythonValidationTool,
+    fixer_cls=PythonCodeFixer, config_attr="python_questions",
+    uses_schema=False,
+)
+
+_SPARK_BRANCH = _SectionBranchConfig(
+    section_name="Spark", state_key="spark",
+    generator_cls=SparkGenerator, validation_tool_cls=SparkValidationTool,
+    fixer_cls=SparkCodeFixer, config_attr="spark_questions",
+)
 
 
 # Lazy-loaded singleton cache for DSPy modules and tools
@@ -95,17 +127,6 @@ def _get_instance(cls, use_streaming: bool = True):
     
     return _instances[cache_key]
 
-
-def enable_streaming(enabled: bool = True):
-    """Enable or disable DSPy streaming globally.
-    
-    Args:
-        enabled: Whether to enable streaming
-    """
-    global _streaming_enabled
-    _streaming_enabled = enabled
-    # Clear cache to recreate instances with new setting
-    _instances.clear()
 
 
 # =============================================================================
@@ -401,10 +422,6 @@ def should_retry_dataset(state: AgentState) -> list[str]:
         return ["fail"]
 
 
-# =============================================================================
-# SQL BRANCH (runs in parallel with Python and Spark)
-# =============================================================================
-
 def _extract_question_metadata(questions: list) -> list:
     """Extract question metadata from previously generated questions for uniqueness tracking."""
     metadata_list = []
@@ -412,1168 +429,6 @@ def _extract_question_metadata(questions: list) -> list:
         if qa.problem_metadata and "_question_metadata" in qa.problem_metadata:
             metadata_list.append(qa.problem_metadata["_question_metadata"])
     return metadata_list
-
-
-def generate_sql(state: AgentState) -> dict:
-    """Generate SQL questions and answers."""
-    emitter = get_emitter()
-    emitter.emit_node_start("generate_sql", "Generating SQL questions and answers")
-    log_step("SQL Question Generation", section="SQL", status="started")
-    
-    # Set current node context for LLM event tracking
-    set_current_node("generate_sql")
-    
-    config = state["config"]
-    schema = state["dataset_schema"]
-    sql_state = state["sql"]
-    messages = list(state["messages"])
-
-    messages.append(HumanMessage(content="[SQL Branch] Generating SQL questions..."))
-
-    generator = _get_instance(SQLGenerator)
-    
-    # Get difficulty configurations
-    difficulties = config.sql_questions.difficulties
-    
-    # On retry, regenerate all questions (clear existing)
-    is_retry = sql_state["retry_count"] > 0
-    if is_retry:
-        log_info(f"[SQL] Regenerating all questions (retry {sql_state['retry_count']})")
-        questions = []
-    else:
-        questions = list(sql_state["questions"])
-    
-    num_existing = len(questions)
-    log_debug(f"[SQL] Generating {len(difficulties) - num_existing} questions (existing: {num_existing})")
-    
-    total_questions = len(difficulties)
-    emitter.emit_progress(num_existing, total_questions, f"SQL: {num_existing}/{total_questions} questions")
-
-    for i in range(num_existing, len(difficulties)):
-        difficulty = difficulties[i]
-        question_num = i + 1
-
-        log_info(f"[SQL] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
-        messages.append(AIMessage(content=f"[SQL] Generating question {question_num} ({difficulty.level.value})..."))
-        emitter.emit_status(f"Generating SQL Q{question_num} ({difficulty.level.value})")
-
-        # Get validation error if retrying
-        validation_error = ""
-        if sql_state["error_messages"] and i < len(sql_state["error_messages"]):
-            validation_error = sql_state["error_messages"][i]
-            log_debug(f"[SQL] Retry with error: {validation_error[:100]}...")
-
-        # Extract metadata from previously generated questions for uniqueness
-        previous_metadata = _extract_question_metadata(questions)
-
-        qa = generator(
-            schema=schema,
-            difficulty=difficulty,
-            question_number=question_num,
-            validation_error=validation_error,
-            previous_questions_metadata=previous_metadata,
-        )
-
-        log_debug(f"[SQL] Q{question_num} generated: {qa.question_text[:80]}...")
-        questions.append(qa)
-        
-        # Emit question generated event
-        emitter.emit_question_generated(
-            section="SQL",
-            question_num=question_num,
-            question_text=qa.question_text,
-            difficulty=difficulty.level.value,
-        )
-        emitter.emit_progress(question_num, total_questions, f"SQL: {question_num}/{total_questions} questions")
-
-    log_step("SQL Question Generation", section="SQL", status="completed")
-    messages.append(AIMessage(content=f"[SQL] Generated {len(questions)} questions"))
-    
-    # Clear node context
-    set_current_node(None)
-    emitter.emit_node_end("generate_sql", questions=len(questions))
-
-    return {
-        "sql": {
-            **sql_state,
-            "questions": questions,
-            "current_index": len(questions),
-            "completed": False,
-        },
-        "messages": messages,
-    }
-
-
-def validate_sql(state: AgentState) -> dict:
-    """Validate SQL answers using DSPy LLM-based validation.
-    
-    Uses the SQLCodeValidator module to check:
-    1. Syntax correctness
-    2. Logical soundness
-    3. Concept coverage
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("validate_sql", "Validating SQL code with LLM")
-    emitter.emit_validation_start("SQL", "DSPy LLM")
-    log_step("SQL Validation (DSPy)", section="SQL", status="started")
-    
-    sql_state = state["sql"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    error_messages = []  # Clear for fresh validation
-
-    messages.append(HumanMessage(content="[SQL Branch] Validating SQL answers with LLM..."))
-
-    validator = _get_instance(SQLCodeValidator)
-    all_passed = True
-
-    for i, qa in enumerate(sql_state["questions"]):
-        log_debug(f"[SQL] Validating Q{i + 1} with DSPy...")
-        messages.append(AIMessage(content=f"[SQL] Validating answer {i + 1} with LLM..."))
-        emitter.emit_status(f"Validating SQL Q{i + 1}")
-
-        try:
-            result = validator(
-                sql_code=qa.answer_code,
-                question_text=qa.question_text,
-                expected_concepts=qa.concepts_tested,
-                schema=schema,
-            )
-
-            if not result.passed:
-                all_passed = False
-                error_msg = f"Q{i + 1}: {result.error_message}"
-                error_messages.append(error_msg)
-                log_validation("SQL", passed=False, error=result.error_message)
-                messages.append(AIMessage(content=f"[SQL] ❌ Validation failed: {result.error_message}"))
-                emitter.emit_validation_result("SQL", i + 1, False, result.error_message)
-                if result.suggestions:
-                    log_debug(f"[SQL] Suggestions: {result.suggestions}")
-            else:
-                error_messages.append("")  # Placeholder for passed questions
-                log_validation("SQL", passed=True)
-                messages.append(AIMessage(content=f"[SQL] ✅ Validation passed for Q{i + 1}"))
-                emitter.emit_validation_result("SQL", i + 1, True)
-        except Exception as e:
-            all_passed = False
-            error_msg = f"Q{i + 1}: Validation error - {str(e)}"
-            error_messages.append(error_msg)
-            log_validation("SQL", passed=False, error=str(e))
-            messages.append(AIMessage(content=f"[SQL] ❌ Validation error: {e}"))
-            emitter.emit_validation_result("SQL", i + 1, False, str(e))
-
-    # Determine if this branch is complete
-    should_complete = all_passed or sql_state["retry_count"] >= settings.max_retries
-    retry_count = sql_state["retry_count"] + (0 if all_passed else 1)
-
-    if all_passed:
-        log_step("SQL Validation (DSPy)", section="SQL", status="completed")
-        messages.append(AIMessage(content="[SQL Branch] All validations passed!"))
-    elif should_complete:
-        log_warning(f"[SQL] Max retries ({settings.max_retries}) reached, completing with errors")
-        messages.append(AIMessage(content="[SQL Branch] Max retries reached, completing with errors"))
-    else:
-        log_step("SQL Validation (DSPy)", section="SQL", status="retrying")
-        log_info(f"[SQL] Retry {retry_count}/{settings.max_retries}")
-
-    emitter.emit_node_end("validate_sql", passed=all_passed, retry_count=retry_count)
-
-    return {
-        "sql": {
-            **sql_state,
-            "validation_passed": all_passed,
-            "retry_count": retry_count,
-            "error_messages": error_messages,
-            "completed": should_complete,
-        },
-        "messages": messages,
-    }
-
-
-def fix_sql(state: AgentState) -> dict:
-    """Fix SQL code using DSPy LLM-based code fixer.
-    
-    Takes validation errors and attempts to fix the code automatically.
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("fix_sql", "Fixing SQL code based on validation errors")
-    
-    sql_state = state["sql"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    
-    fixer = _get_instance(SQLCodeFixer)
-    questions = list(sql_state["questions"])
-    error_messages = sql_state["error_messages"]
-    
-    fixes_applied = 0
-    for i, (qa, error) in enumerate(zip(questions, error_messages)):
-        if error:  # Only fix questions with errors
-            emitter.emit_status(f"Fixing SQL Q{i + 1}")
-            try:
-                fixed_code, explanation = fixer(
-                    code=qa.answer_code,
-                    error_message=error,
-                    question_text=qa.question_text,
-                    schema=schema,
-                )
-                qa.answer_code = fixed_code
-                log_fix("SQL", i + 1, True, explanation)
-                messages.append(AIMessage(content=f"[SQL] Q{i + 1} fixed"))
-                emitter.emit_fix_applied("SQL", i + 1, explanation)
-                fixes_applied += 1
-            except Exception as e:
-                log_fix("SQL", i + 1, False)
-                messages.append(AIMessage(content=f"[SQL] Q{i + 1} fix failed: {e}"))
-    
-    emitter.emit_node_end("fix_sql", fixes_applied=fixes_applied)
-    
-    return {
-        "sql": {
-            **sql_state,
-            "questions": questions,
-        },
-        "messages": messages,
-    }
-
-
-def databricks_validate_sql(state: AgentState) -> dict:
-    """Validate SQL by running on Databricks.
-    
-    Per CUJ: Uses Databricks validation job with 2 tasks:
-    - Task 1: Question notebook validation
-    - Task 2: Answer notebook validation
-    
-    Passes dataset_path as parameter so notebooks can load data.
-    """
-    sql_state = state["sql"]
-    config = state["config"]
-    dataset_path = config.dataset.output_path
-    messages = list(state["messages"])
-    error_messages = []
-    
-    try:
-        tool = _get_instance(SQLValidationTool)
-        exporter = NotebookExporter(dataset_path=dataset_path)
-        
-        sql_output = SectionOutput(
-            section_name="SQL",
-            questions=sql_state["questions"],
-            validation_passed=False,
-            retry_count=sql_state["retry_count"],
-        )
-        
-        # Export BOTH question and answer notebooks for validation (CUJ requirement)
-        notebooks = exporter.export_section(
-            section_output=sql_output,
-            schema=state["dataset_schema"],
-            include_answer=True,  # Get both notebooks
-            for_validation=False,  # Include data loading code
-        )
-        
-        if len(notebooks) >= 2:
-            # Validate both question and answer notebooks (2 tasks in job)
-            question_nb = notebooks[0]  # Question notebook
-            answer_nb = notebooks[1]    # Answer notebook
-            
-            result = tool._run(
-                notebook_content=question_nb.content,
-                answer_notebook_content=answer_nb.content,
-                dataset_path=dataset_path,
-            )
-            
-            if result.startswith("PASSED"):
-                log_validation("SQL (Databricks)", passed=True)
-                all_passed = True
-            else:
-                log_validation("SQL (Databricks)", passed=False, error=result)
-                error_messages.append(f"Databricks: {result}")
-                all_passed = False
-        elif notebooks:
-            # Fallback: validate just the question notebook
-            result = tool._run(
-                notebook_content=notebooks[0].content,
-                dataset_path=dataset_path,
-            )
-            
-            if result.startswith("PASSED"):
-                log_validation("SQL (Databricks)", passed=True)
-                all_passed = True
-            else:
-                log_validation("SQL (Databricks)", passed=False, error=result)
-                error_messages.append(f"Databricks: {result}")
-                all_passed = False
-        else:
-            all_passed = True
-            
-    except Exception as e:
-        # Don't fail if Databricks validation is not configured
-        log_debug(f"SQL Databricks skipped: {e}")
-        all_passed = sql_state["validation_passed"]
-        error_messages = list(sql_state["error_messages"])
-    
-    # Determine completion
-    retry_count = sql_state["retry_count"] + (0 if all_passed else 1)
-    should_complete = all_passed or retry_count >= settings.max_retries
-    
-    if all_passed:
-        log_step("SQL Databricks Validation", section="SQL", status="completed")
-    elif should_complete:
-        log_warning(f"[SQL] Max retries ({settings.max_retries}) reached")
-    else:
-        log_step("SQL Databricks Validation", section="SQL", status="retrying")
-    
-    return {
-        "sql": {
-            **sql_state,
-            "validation_passed": all_passed,
-            "retry_count": retry_count,
-            "error_messages": error_messages if error_messages else sql_state["error_messages"],
-            "completed": should_complete,
-        },
-        "messages": messages,
-    }
-
-
-def should_retry_sql(state: AgentState) -> Literal["fix_sql", "export_sql"]:
-    """Determine if SQL should be fixed or proceed to export."""
-    sql_state = state["sql"]
-
-    if sql_state["validation_passed"]:
-        return "export_sql"
-
-    if sql_state["retry_count"] >= settings.max_retries:
-        return "export_sql"  # Export whatever we have, even if failed
-
-    # Try to fix the code
-    return "fix_sql"
-
-
-def export_sql(state: AgentState) -> dict:
-    """Export SQL notebooks immediately after successful validation.
-    
-    Per CUJ: Each branch exports its own notebooks without waiting for others.
-    Generates: question notebook, answer notebook, section metadata for CSV.
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("export_sql", "Exporting SQL notebooks")
-    log_step("SQL Export", section="SQL", status="started")
-    
-    sql_state = state["sql"]
-    config = state["config"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    
-    exporter = NotebookExporter(dataset_path=config.dataset.output_path)
-    
-    sql_output = SectionOutput(
-        section_name="SQL",
-        questions=sql_state["questions"],
-        validation_passed=sql_state["validation_passed"],
-        retry_count=sql_state["retry_count"],
-        error_messages=[e for e in sql_state["error_messages"] if e],
-    )
-    
-    # Export BOTH question and answer notebooks
-    notebooks = exporter.export_section(
-        section_output=sql_output,
-        schema=schema,
-        include_answer=True,
-        for_validation=False,
-    )
-    
-    # Generate section metadata CSV
-    section_metadata = exporter.create_section_metadata_csv(sql_output)
-    
-    log_info(f"📓 SQL: Exported {len(notebooks)} notebooks")
-    for nb in notebooks:
-        log_debug(f"  - {nb.filename}")
-        emitter.emit_notebook_generated(nb.filename, nb.is_answer)
-    
-    log_step("SQL Export", section="SQL", status="completed")
-    emitter.emit_node_end("export_sql", notebooks=len(notebooks))
-    
-    return {
-        "notebooks": notebooks,
-        "sql": {
-            **sql_state,
-            "completed": True,
-            "section_metadata": section_metadata,
-        },
-        "messages": messages,
-    }
-
-
-# =============================================================================
-# PYTHON BRANCH (runs in parallel with SQL and Spark)
-# =============================================================================
-
-def generate_python(state: AgentState) -> dict:
-    """Generate Python questions and answers."""
-    emitter = get_emitter()
-    emitter.emit_node_start("generate_python", "Generating Python questions and answers")
-    log_step("Python Question Generation", section="Python", status="started")
-    
-    # Set current node context for LLM event tracking
-    set_current_node("generate_python")
-    
-    config = state["config"]
-    schema = state["dataset_schema"]
-    python_state = state["python"]
-    messages = list(state["messages"])
-
-    messages.append(HumanMessage(content="[Python Branch] Generating Python questions..."))
-
-    generator = _get_instance(PythonGenerator)
-    
-    difficulties = config.python_questions.difficulties
-    use_dataset = config.use_dataset_for_python
-    
-    # On retry, regenerate all questions (clear existing)
-    is_retry = python_state["retry_count"] > 0
-    if is_retry:
-        log_info(f"[Python] Regenerating all questions (retry {python_state['retry_count']})")
-        questions = []
-    else:
-        questions = list(python_state["questions"])
-    
-    num_existing = len(questions)
-    log_debug(f"[Python] Generating {len(difficulties) - num_existing} questions (use_dataset: {use_dataset})")
-    
-    total_questions = len(difficulties)
-    emitter.emit_progress(num_existing, total_questions, f"Python: {num_existing}/{total_questions} questions")
-
-    for i in range(num_existing, len(difficulties)):
-        difficulty = difficulties[i]
-        question_num = i + 1
-
-        log_info(f"[Python] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
-        messages.append(AIMessage(content=f"[Python] Generating question {question_num} ({difficulty.level.value})..."))
-        emitter.emit_status(f"Generating Python Q{question_num} ({difficulty.level.value})")
-
-        validation_error = ""
-        if python_state["error_messages"] and i < len(python_state["error_messages"]):
-            validation_error = python_state["error_messages"][i]
-            log_debug(f"[Python] Retry with error: {validation_error[:100]}...")
-
-        # Extract metadata from previously generated questions for uniqueness
-        previous_metadata = _extract_question_metadata(questions)
-
-        qa = generator(
-            difficulty=difficulty,
-            question_number=question_num,
-            use_dataset=use_dataset,
-            schema=schema if use_dataset else None,
-            validation_error=validation_error,
-            previous_questions_metadata=previous_metadata,
-        )
-
-        log_debug(f"[Python] Q{question_num} generated: {qa.question_text[:80]}...")
-        questions.append(qa)
-        
-        emitter.emit_question_generated(
-            section="Python",
-            question_num=question_num,
-            question_text=qa.question_text,
-            difficulty=difficulty.level.value,
-        )
-        emitter.emit_progress(question_num, total_questions, f"Python: {question_num}/{total_questions} questions")
-
-    log_step("Python Question Generation", section="Python", status="completed")
-    messages.append(AIMessage(content=f"[Python] Generated {len(questions)} questions"))
-    
-    # Clear node context
-    set_current_node(None)
-    emitter.emit_node_end("generate_python", questions=len(questions))
-
-    return {
-        "python": {
-            **python_state,
-            "questions": questions,
-            "current_index": len(questions),
-            "completed": False,
-        },
-        "messages": messages,
-    }
-
-
-def validate_python(state: AgentState) -> dict:
-    """Validate Python answers using DSPy LLM-based validation.
-    
-    Uses the PythonCodeValidator module to check:
-    1. Syntax correctness (via ast.parse)
-    2. Logical soundness (via LLM)
-    3. Algorithm correctness
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("validate_python", "Validating Python code with LLM")
-    emitter.emit_validation_start("Python", "DSPy LLM")
-    log_step("Python Validation (DSPy)", section="Python", status="started")
-    
-    python_state = state["python"]
-    messages = list(state["messages"])
-    error_messages = []  # Clear for fresh validation
-
-    messages.append(HumanMessage(content="[Python Branch] Validating Python answers with LLM..."))
-
-    validator = _get_instance(PythonCodeValidator)
-    all_passed = True
-
-    for i, qa in enumerate(python_state["questions"]):
-        log_debug(f"[Python] Validating Q{i + 1} with DSPy...")
-        messages.append(AIMessage(content=f"[Python] Validating answer {i + 1} with LLM..."))
-        emitter.emit_status(f"Validating Python Q{i + 1}")
-
-        try:
-            result = validator(
-                python_code=qa.answer_code,
-                question_text=qa.question_text,
-                expected_concepts=qa.concepts_tested,
-            )
-
-            if not result.passed:
-                all_passed = False
-                error_msg = f"Q{i + 1}: {result.error_message}"
-                error_messages.append(error_msg)
-                log_validation("Python", passed=False, error=result.error_message)
-                messages.append(AIMessage(content=f"[Python] ❌ Validation failed: {result.error_message}"))
-                emitter.emit_validation_result("Python", i + 1, False, result.error_message)
-                if result.suggestions:
-                    log_debug(f"[Python] Suggestions: {result.suggestions}")
-            else:
-                error_messages.append("")  # Placeholder for passed questions
-                log_validation("Python", passed=True)
-                messages.append(AIMessage(content=f"[Python] ✅ Validation passed for Q{i + 1}"))
-                emitter.emit_validation_result("Python", i + 1, True)
-        except Exception as e:
-            all_passed = False
-            error_msg = f"Q{i + 1}: Validation error - {str(e)}"
-            error_messages.append(error_msg)
-            log_validation("Python", passed=False, error=str(e))
-            messages.append(AIMessage(content=f"[Python] ❌ Validation error: {e}"))
-            emitter.emit_validation_result("Python", i + 1, False, str(e))
-
-    retry_count = python_state["retry_count"] + (0 if all_passed else 1)
-    should_complete = all_passed or python_state["retry_count"] >= settings.max_retries
-
-    if all_passed:
-        log_step("Python Validation (DSPy)", section="Python", status="completed")
-        messages.append(AIMessage(content="[Python Branch] All validations passed!"))
-    elif should_complete:
-        log_warning(f"[Python] Max retries ({settings.max_retries}) reached, completing with errors")
-        messages.append(AIMessage(content="[Python Branch] Max retries reached, completing with errors"))
-    else:
-        log_step("Python Validation (DSPy)", section="Python", status="retrying")
-        log_info(f"[Python] Retry {retry_count}/{settings.max_retries}")
-
-    emitter.emit_node_end("validate_python", passed=all_passed, retry_count=retry_count)
-
-    return {
-        "python": {
-            **python_state,
-            "validation_passed": all_passed,
-            "retry_count": retry_count,
-            "error_messages": error_messages,
-            "completed": should_complete,
-        },
-        "messages": messages,
-    }
-
-
-def fix_python(state: AgentState) -> dict:
-    """Fix Python code using DSPy LLM-based code fixer.
-    
-    Takes validation errors and attempts to fix the code automatically.
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("fix_python", "Fixing Python code based on validation errors")
-    
-    python_state = state["python"]
-    messages = list(state["messages"])
-    
-    fixer = _get_instance(PythonCodeFixer)
-    questions = list(python_state["questions"])
-    error_messages = python_state["error_messages"]
-    
-    fixes_applied = 0
-    for i, (qa, error) in enumerate(zip(questions, error_messages)):
-        if error:  # Only fix questions with errors
-            emitter.emit_status(f"Fixing Python Q{i + 1}")
-            try:
-                fixed_code, explanation = fixer(
-                    code=qa.answer_code,
-                    error_message=error,
-                    question_text=qa.question_text,
-                )
-                qa.answer_code = fixed_code
-                log_fix("Python", i + 1, True, explanation)
-                messages.append(AIMessage(content=f"[Python] Q{i + 1} fixed"))
-                emitter.emit_fix_applied("Python", i + 1, explanation)
-                fixes_applied += 1
-            except Exception as e:
-                log_fix("Python", i + 1, False)
-                messages.append(AIMessage(content=f"[Python] Q{i + 1} fix failed: {e}"))
-    
-    emitter.emit_node_end("fix_python", fixes_applied=fixes_applied)
-    
-    return {
-        "python": {
-            **python_state,
-            "questions": questions,
-        },
-        "messages": messages,
-    }
-
-
-def databricks_validate_python(state: AgentState) -> dict:
-    """Validate Python by running on Databricks.
-    
-    Per CUJ: Uses Databricks validation job with 2 tasks:
-    - Task 1: Question notebook validation
-    - Task 2: Answer notebook validation
-    
-    Python notebooks don't typically use dataset, but pass dataset_path anyway.
-    """
-    python_state = state["python"]
-    config = state["config"]
-    dataset_path = config.dataset.output_path
-    messages = list(state["messages"])
-    error_messages = []
-    
-    try:
-        tool = _get_instance(PythonValidationTool)
-        exporter = NotebookExporter(dataset_path=dataset_path)
-        
-        python_output = SectionOutput(
-            section_name="Python",
-            questions=python_state["questions"],
-            validation_passed=False,
-            retry_count=python_state["retry_count"],
-        )
-        
-        # Export BOTH question and answer notebooks for validation (CUJ requirement)
-        notebooks = exporter.export_section(
-            section_output=python_output,
-            schema=state["dataset_schema"],
-            include_answer=True,  # Get both notebooks
-            for_validation=True,
-        )
-        
-        if len(notebooks) >= 2:
-            # Validate both question and answer notebooks (2 tasks in job)
-            question_nb = notebooks[0]  # Question notebook
-            answer_nb = notebooks[1]    # Answer notebook
-            
-            result = tool._run(
-                notebook_content=question_nb.content,
-                answer_notebook_content=answer_nb.content,
-                dataset_path=dataset_path,
-            )
-            
-            if result.startswith("PASSED"):
-                log_validation("Python (Databricks)", passed=True)
-                all_passed = True
-            else:
-                log_validation("Python (Databricks)", passed=False, error=result)
-                error_messages.append(f"Databricks: {result}")
-                all_passed = False
-        elif notebooks:
-            # Fallback: validate just the question notebook
-            result = tool._run(
-                notebook_content=notebooks[0].content,
-                dataset_path=dataset_path,
-            )
-            
-            if result.startswith("PASSED"):
-                log_validation("Python (Databricks)", passed=True)
-                all_passed = True
-            else:
-                log_validation("Python (Databricks)", passed=False, error=result)
-                error_messages.append(f"Databricks: {result}")
-                all_passed = False
-        else:
-            all_passed = True
-            
-    except Exception as e:
-        log_debug(f"Python Databricks skipped: {e}")
-        all_passed = python_state["validation_passed"]
-        error_messages = list(python_state["error_messages"])
-    
-    retry_count = python_state["retry_count"] + (0 if all_passed else 1)
-    should_complete = all_passed or retry_count >= settings.max_retries
-    
-    if all_passed:
-        log_step("Python Databricks Validation", section="Python", status="completed")
-    elif should_complete:
-        log_warning(f"[Python] Max retries ({settings.max_retries}) reached")
-    else:
-        log_step("Python Databricks Validation", section="Python", status="retrying")
-    
-    return {
-        "python": {
-            **python_state,
-            "validation_passed": all_passed,
-            "retry_count": retry_count,
-            "error_messages": error_messages if error_messages else python_state["error_messages"],
-            "completed": should_complete,
-        },
-        "messages": messages,
-    }
-
-
-def should_retry_python(state: AgentState) -> Literal["fix_python", "export_python"]:
-    """Determine if Python should be fixed or proceed to export."""
-    python_state = state["python"]
-
-    if python_state["validation_passed"]:
-        return "export_python"
-
-    if python_state["retry_count"] >= settings.max_retries:
-        return "export_python"  # Export whatever we have
-
-    return "fix_python"
-
-
-def export_python(state: AgentState) -> dict:
-    """Export Python notebooks immediately after successful validation.
-    
-    Per CUJ: Each branch exports its own notebooks without waiting for others.
-    Generates: question notebook, answer notebook, section metadata for CSV.
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("export_python", "Exporting Python notebooks")
-    log_step("Python Export", section="Python", status="started")
-    
-    python_state = state["python"]
-    config = state["config"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    
-    exporter = NotebookExporter(dataset_path=config.dataset.output_path)
-    
-    python_output = SectionOutput(
-        section_name="Python",
-        questions=python_state["questions"],
-        validation_passed=python_state["validation_passed"],
-        retry_count=python_state["retry_count"],
-        error_messages=[e for e in python_state["error_messages"] if e],
-    )
-    
-    # Export BOTH question and answer notebooks
-    notebooks = exporter.export_section(
-        section_output=python_output,
-        schema=schema,
-        include_answer=True,
-        for_validation=False,
-    )
-    
-    # Generate section metadata CSV
-    section_metadata = exporter.create_section_metadata_csv(python_output)
-    
-    log_info(f"📓 Python: Exported {len(notebooks)} notebooks")
-    for nb in notebooks:
-        log_debug(f"  - {nb.filename}")
-        emitter.emit_notebook_generated(nb.filename, nb.is_answer)
-    
-    log_step("Python Export", section="Python", status="completed")
-    emitter.emit_node_end("export_python", notebooks=len(notebooks))
-    
-    return {
-        "notebooks": notebooks,
-        "python": {
-            **python_state,
-            "completed": True,
-            "section_metadata": section_metadata,
-        },
-        "messages": messages,
-    }
-
-
-# =============================================================================
-# SPARK BRANCH (runs in parallel with SQL and Python)
-# =============================================================================
-
-def generate_spark(state: AgentState) -> dict:
-    """Generate Spark optimization questions and answers."""
-    emitter = get_emitter()
-    emitter.emit_node_start("generate_spark", "Generating Spark optimization questions")
-    log_step("Spark Question Generation", section="Spark", status="started")
-    
-    # Set current node context for LLM event tracking
-    set_current_node("generate_spark")
-    
-    config = state["config"]
-    schema = state["dataset_schema"]
-    spark_state = state["spark"]
-    messages = list(state["messages"])
-
-    messages.append(HumanMessage(content="[Spark Branch] Generating Spark questions..."))
-
-    generator = _get_instance(SparkGenerator)
-    
-    difficulties = config.spark_questions.difficulties
-    
-    # On retry, regenerate all questions (clear existing)
-    is_retry = spark_state["retry_count"] > 0
-    if is_retry:
-        log_info(f"[Spark] Regenerating all questions (retry {spark_state['retry_count']})")
-        questions = []
-    else:
-        questions = list(spark_state["questions"])
-    
-    num_existing = len(questions)
-    log_debug(f"[Spark] Generating {len(difficulties) - num_existing} questions")
-    
-    total_questions = len(difficulties)
-    emitter.emit_progress(num_existing, total_questions, f"Spark: {num_existing}/{total_questions} questions")
-
-    for i in range(num_existing, len(difficulties)):
-        difficulty = difficulties[i]
-        question_num = i + 1
-
-        log_info(f"[Spark] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
-        messages.append(AIMessage(content=f"[Spark] Generating question {question_num} ({difficulty.level.value})..."))
-        emitter.emit_status(f"Generating Spark Q{question_num} ({difficulty.level.value})")
-
-        validation_error = ""
-        if spark_state["error_messages"] and i < len(spark_state["error_messages"]):
-            validation_error = spark_state["error_messages"][i]
-            log_debug(f"[Spark] Retry with error: {validation_error[:100]}...")
-
-        # Extract metadata from previously generated questions for uniqueness
-        previous_metadata = _extract_question_metadata(questions)
-
-        qa = generator(
-            schema=schema,
-            difficulty=difficulty,
-            question_number=question_num,
-            validation_error=validation_error,
-            previous_questions_metadata=previous_metadata,
-        )
-
-        log_debug(f"[Spark] Q{question_num} generated: {qa.question_text[:80]}...")
-        questions.append(qa)
-        
-        emitter.emit_question_generated(
-            section="Spark",
-            question_num=question_num,
-            question_text=qa.question_text,
-            difficulty=difficulty.level.value,
-        )
-        emitter.emit_progress(question_num, total_questions, f"Spark: {question_num}/{total_questions} questions")
-
-    log_step("Spark Question Generation", section="Spark", status="completed")
-    messages.append(AIMessage(content=f"[Spark] Generated {len(questions)} questions"))
-    
-    # Clear node context
-    set_current_node(None)
-    emitter.emit_node_end("generate_spark", questions=len(questions))
-
-    return {
-        "spark": {
-            **spark_state,
-            "questions": questions,
-            "current_index": len(questions),
-            "completed": False,
-        },
-        "messages": messages,
-    }
-
-
-def validate_spark(state: AgentState) -> dict:
-    """Validate Spark answers using DSPy LLM-based validation.
-    
-    Uses the SparkCodeValidator module to check:
-    1. Syntax correctness
-    2. Optimization quality
-    3. No SparkSession creation
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("validate_spark", "Validating Spark code with LLM")
-    emitter.emit_validation_start("Spark", "DSPy LLM")
-    log_step("Spark Validation (DSPy)", section="Spark", status="started")
-    
-    spark_state = state["spark"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    error_messages = []  # Clear for fresh validation
-
-    messages.append(HumanMessage(content="[Spark Branch] Validating Spark answers with LLM..."))
-
-    validator = _get_instance(SparkCodeValidator)
-    all_passed = True
-
-    for i, qa in enumerate(spark_state["questions"]):
-        log_debug(f"[Spark] Validating Q{i + 1} with DSPy...")
-        messages.append(AIMessage(content=f"[Spark] Validating answer {i + 1} with LLM..."))
-        emitter.emit_status(f"Validating Spark Q{i + 1}")
-
-        try:
-            result = validator(
-                spark_code=qa.answer_code,
-                question_text=qa.question_text,
-                expected_optimizations=qa.concepts_tested,
-                schema=schema,
-            )
-
-            if not result.passed:
-                all_passed = False
-                error_msg = f"Q{i + 1}: {result.error_message}"
-                error_messages.append(error_msg)
-                log_validation("Spark", passed=False, error=result.error_message)
-                messages.append(AIMessage(content=f"[Spark] ❌ Validation failed: {result.error_message}"))
-                emitter.emit_validation_result("Spark", i + 1, False, result.error_message)
-                if result.suggestions:
-                    log_debug(f"[Spark] Suggestions: {result.suggestions}")
-            else:
-                error_messages.append("")  # Placeholder for passed questions
-                log_validation("Spark", passed=True)
-                messages.append(AIMessage(content=f"[Spark] ✅ Validation passed for Q{i + 1}"))
-                emitter.emit_validation_result("Spark", i + 1, True)
-        except Exception as e:
-            all_passed = False
-            error_msg = f"Q{i + 1}: Validation error - {str(e)}"
-            error_messages.append(error_msg)
-            log_validation("Spark", passed=False, error=str(e))
-            messages.append(AIMessage(content=f"[Spark] ❌ Validation error: {e}"))
-            emitter.emit_validation_result("Spark", i + 1, False, str(e))
-
-    retry_count = spark_state["retry_count"] + (0 if all_passed else 1)
-    should_complete = all_passed or spark_state["retry_count"] >= settings.max_retries
-
-    if all_passed:
-        log_step("Spark Validation (DSPy)", section="Spark", status="completed")
-        messages.append(AIMessage(content="[Spark Branch] All validations passed!"))
-    elif should_complete:
-        log_warning(f"[Spark] Max retries ({settings.max_retries}) reached, completing with errors")
-        messages.append(AIMessage(content="[Spark Branch] Max retries reached, completing with errors"))
-    else:
-        log_step("Spark Validation (DSPy)", section="Spark", status="retrying")
-        log_info(f"[Spark] Retry {retry_count}/{settings.max_retries}")
-
-    emitter.emit_node_end("validate_spark", passed=all_passed, retry_count=retry_count)
-
-    return {
-        "spark": {
-            **spark_state,
-            "validation_passed": all_passed,
-            "retry_count": retry_count,
-            "error_messages": error_messages,
-            "completed": should_complete,
-        },
-        "messages": messages,
-    }
-
-
-def fix_spark(state: AgentState) -> dict:
-    """Fix Spark code using DSPy LLM-based code fixer.
-    
-    Takes validation errors and attempts to fix the code automatically.
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("fix_spark", "Fixing Spark code based on validation errors")
-    
-    spark_state = state["spark"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    
-    fixer = _get_instance(SparkCodeFixer)
-    questions = list(spark_state["questions"])
-    error_messages = spark_state["error_messages"]
-    
-    fixes_applied = 0
-    for i, (qa, error) in enumerate(zip(questions, error_messages)):
-        if error:  # Only fix questions with errors
-            emitter.emit_status(f"Fixing Spark Q{i + 1}")
-            try:
-                fixed_code, explanation = fixer(
-                    code=qa.answer_code,
-                    error_message=error,
-                    question_text=qa.question_text,
-                    schema=schema,
-                )
-                qa.answer_code = fixed_code
-                log_fix("Spark", i + 1, True, explanation)
-                messages.append(AIMessage(content=f"[Spark] Q{i + 1} fixed"))
-                emitter.emit_fix_applied("Spark", i + 1, explanation)
-                fixes_applied += 1
-            except Exception as e:
-                log_fix("Spark", i + 1, False)
-                messages.append(AIMessage(content=f"[Spark] Q{i + 1} fix failed: {e}"))
-    
-    emitter.emit_node_end("fix_spark", fixes_applied=fixes_applied)
-    
-    return {
-        "spark": {
-            **spark_state,
-            "questions": questions,
-        },
-        "messages": messages,
-    }
-
-
-def databricks_validate_spark(state: AgentState) -> dict:
-    """Validate Spark by running on Databricks.
-    
-    Per CUJ: Uses Databricks validation job with 2 tasks:
-    - Task 1: Question notebook validation
-    - Task 2: Answer notebook validation
-    
-    Passes dataset_path as parameter so notebooks can load data.
-    """
-    spark_state = state["spark"]
-    config = state["config"]
-    dataset_path = config.dataset.output_path
-    messages = list(state["messages"])
-    error_messages = []
-    
-    try:
-        tool = _get_instance(SparkValidationTool)
-        exporter = NotebookExporter(dataset_path=dataset_path)
-        
-        spark_output = SectionOutput(
-            section_name="Spark",
-            questions=spark_state["questions"],
-            validation_passed=False,
-            retry_count=spark_state["retry_count"],
-        )
-        
-        # Export BOTH question and answer notebooks for validation (CUJ requirement)
-        notebooks = exporter.export_section(
-            section_output=spark_output,
-            schema=state["dataset_schema"],
-            include_answer=True,  # Get both notebooks
-            for_validation=False,  # Include data loading code
-        )
-        
-        if len(notebooks) >= 2:
-            # Validate both question and answer notebooks (2 tasks in job)
-            question_nb = notebooks[0]  # Question notebook
-            answer_nb = notebooks[1]    # Answer notebook
-            
-            result = tool._run(
-                notebook_content=question_nb.content,
-                answer_notebook_content=answer_nb.content,
-                dataset_path=dataset_path,
-            )
-            
-            if result.startswith("PASSED"):
-                log_validation("Spark (Databricks)", passed=True)
-                all_passed = True
-            else:
-                log_validation("Spark (Databricks)", passed=False, error=result)
-                error_messages.append(f"Databricks: {result}")
-                all_passed = False
-        elif notebooks:
-            # Fallback: validate just the question notebook
-            result = tool._run(
-                notebook_content=notebooks[0].content,
-                dataset_path=dataset_path,
-            )
-            
-            if result.startswith("PASSED"):
-                log_validation("Spark (Databricks)", passed=True)
-                all_passed = True
-            else:
-                log_validation("Spark (Databricks)", passed=False, error=result)
-                error_messages.append(f"Databricks: {result}")
-                all_passed = False
-        else:
-            all_passed = True
-            
-    except Exception as e:
-        log_debug(f"Spark Databricks skipped: {e}")
-        all_passed = spark_state["validation_passed"]
-        error_messages = list(spark_state["error_messages"])
-    
-    retry_count = spark_state["retry_count"] + (0 if all_passed else 1)
-    should_complete = all_passed or retry_count >= settings.max_retries
-    
-    if all_passed:
-        log_step("Spark Databricks Validation", section="Spark", status="completed")
-    elif should_complete:
-        log_warning(f"[Spark] Max retries ({settings.max_retries}) reached")
-    else:
-        log_step("Spark Databricks Validation", section="Spark", status="retrying")
-    
-    return {
-        "spark": {
-            **spark_state,
-            "validation_passed": all_passed,
-            "retry_count": retry_count,
-            "error_messages": error_messages if error_messages else spark_state["error_messages"],
-            "completed": should_complete,
-        },
-        "messages": messages,
-    }
-
-
-def should_retry_spark(state: AgentState) -> Literal["fix_spark", "export_spark"]:
-    """Determine if Spark should be fixed or proceed to export."""
-    spark_state = state["spark"]
-
-    if spark_state["validation_passed"]:
-        return "export_spark"
-
-    if spark_state["retry_count"] >= settings.max_retries:
-        return "export_spark"  # Export whatever we have
-
-    return "fix_spark"
-
-
-def export_spark(state: AgentState) -> dict:
-    """Export Spark notebooks immediately after successful validation.
-    
-    Per CUJ: Each branch exports its own notebooks without waiting for others.
-    Generates: question notebook, answer notebook, section metadata for CSV.
-    """
-    emitter = get_emitter()
-    emitter.emit_node_start("export_spark", "Exporting Spark notebooks")
-    log_step("Spark Export", section="Spark", status="started")
-    
-    spark_state = state["spark"]
-    config = state["config"]
-    schema = state["dataset_schema"]
-    messages = list(state["messages"])
-    
-    exporter = NotebookExporter(dataset_path=config.dataset.output_path)
-    
-    spark_output = SectionOutput(
-        section_name="Spark",
-        questions=spark_state["questions"],
-        validation_passed=spark_state["validation_passed"],
-        retry_count=spark_state["retry_count"],
-        error_messages=[e for e in spark_state["error_messages"] if e],
-    )
-    
-    # Export BOTH question and answer notebooks
-    notebooks = exporter.export_section(
-        section_output=spark_output,
-        schema=schema,
-        include_answer=True,
-        for_validation=False,
-    )
-    
-    # Generate section metadata CSV
-    section_metadata = exporter.create_section_metadata_csv(spark_output)
-    
-    log_info(f"📓 Spark: Exported {len(notebooks)} notebooks")
-    for nb in notebooks:
-        log_debug(f"  - {nb.filename}")
-        emitter.emit_notebook_generated(nb.filename, nb.is_answer)
-    
-    log_step("Spark Export", section="Spark", status="completed")
-    emitter.emit_node_end("export_spark", notebooks=len(notebooks))
-    
-    return {
-        "notebooks": notebooks,
-        "spark": {
-            **spark_state,
-            "completed": True,
-            "section_metadata": section_metadata,
-        },
-        "messages": messages,
-    }
 
 
 # =============================================================================
@@ -1589,79 +444,67 @@ def consolidate(state: AgentState) -> dict:
     """
     emitter = get_emitter()
     emitter.emit_node_start("consolidate", "Consolidating results from all branches")
-    
+
     messages = list(state["messages"])
     messages.append(HumanMessage(content="Consolidating results..."))
 
-    # Check overall success
-    sql_passed = state["sql"]["validation_passed"]
-    python_passed = state["python"]["validation_passed"]
-    spark_passed = state["spark"]["validation_passed"]
+    section_names = ["SQL", "Python", "Spark"]
+    sections = {name: state[name.lower()] for name in section_names}
 
-    success = sql_passed and python_passed and spark_passed
-    
-    # Merge section metadata CSVs (each branch stored its own)
-    sql_metadata = state["sql"].get("section_metadata", "")
-    python_metadata = state["python"].get("section_metadata", "")
-    spark_metadata = state["spark"].get("section_metadata", "")
-    
-    # Combine metadata CSVs (header from first, data from all)
+    success = all(s["validation_passed"] for s in sections.values())
+
+    # Combine metadata CSVs (header from first, data rows from all)
     combined_metadata = ""
-    metadata_parts = [sql_metadata, python_metadata, spark_metadata]
-    for i, part in enumerate(metadata_parts):
-        if part:
-            lines = part.strip().split("\n")
-            if i == 0:
-                # Include header from first section
-                combined_metadata = "\n".join(lines)
-            else:
-                # Skip header for subsequent sections
-                if len(lines) > 1:
-                    combined_metadata += "\n" + "\n".join(lines[1:])
-    
-    # Emit section complete events - include whether fix was applied
-    sql_retry_count = state["sql"]["retry_count"]
-    python_retry_count = state["python"]["retry_count"]
-    spark_retry_count = state["spark"]["retry_count"]
-    
-    emitter.emit_section_complete(
-        "SQL", sql_passed,
-        len(state["sql"]["questions"]),
-        sql_retry_count,
-        fixed_after_retry=(sql_passed and sql_retry_count > 0),
-    )
-    emitter.emit_section_complete(
-        "Python", python_passed,
-        len(state["python"]["questions"]),
-        python_retry_count,
-        fixed_after_retry=(python_passed and python_retry_count > 0),
-    )
-    emitter.emit_section_complete(
-        "Spark", spark_passed,
-        len(state["spark"]["questions"]),
-        spark_retry_count,
-        fixed_after_retry=(spark_passed and spark_retry_count > 0),
+    for i, name in enumerate(section_names):
+        part = sections[name].get("section_metadata", "")
+        if not part:
+            continue
+        lines = part.strip().split("\n")
+        if not combined_metadata:
+            combined_metadata = "\n".join(lines)
+        elif len(lines) > 1:
+            combined_metadata += "\n" + "\n".join(lines[1:])
+
+    # Merge section rubric JSONs
+    import json as _json
+    combined_rubric = {
+        name: sections[name].get("section_rubric")
+        for name in section_names
+        if isinstance(sections[name].get("section_rubric"), dict) and sections[name].get("section_rubric")
+    }
+    rubric_json = _json.dumps(combined_rubric, indent=4) if combined_rubric else ""
+
+    # Emit section complete events
+    for name in section_names:
+        s = sections[name]
+        passed, retries = s["validation_passed"], s["retry_count"]
+        emitter.emit_section_complete(
+            name, passed, len(s["questions"]), retries,
+            fixed_after_retry=(passed and retries > 0),
+        )
+
+    log_summary(
+        sections["SQL"]["validation_passed"],
+        sections["Python"]["validation_passed"],
+        sections["Spark"]["validation_passed"],
+        sections["SQL"]["retry_count"],
+        sections["Python"]["retry_count"],
+        sections["Spark"]["retry_count"],
     )
 
-    # Log compact summary
-    log_summary(
-        sql_passed, python_passed, spark_passed,
-        state["sql"]["retry_count"],
-        state["python"]["retry_count"],
-        state["spark"]["retry_count"],
-    )
-    
-    # Log notebook count
     total_notebooks = len(state.get("notebooks", []))
     log_info(f"📓 Total notebooks generated: {total_notebooks}")
     if combined_metadata:
         log_info("📊 Combined questions_metadata.csv")
-    
+    if rubric_json:
+        log_info("📋 Combined rubric.json")
+
     emitter.emit_node_end("consolidate", success=success)
 
     return {
         "success": success,
         "metadata_csv": combined_metadata,
+        "rubric_json": rubric_json,
         "completed_sections": ["sql", "python", "spark"],
         "messages": messages,
     }
@@ -1716,84 +559,84 @@ def export_notebooks(state: AgentState) -> dict:
 # Each node handles: generate → validate → fix (retry) → export
 # =============================================================================
 
-def run_sql_branch(state: AgentState) -> dict:
-    """Run the complete SQL branch: generate → validate → fix → export.
-    
-    This combined node enables true parallel execution where each branch
-    proceeds independently without waiting for others.
+def _run_section_branch(state: AgentState, branch: _SectionBranchConfig) -> dict:
+    """Generic implementation for running a section branch.
+
+    Handles the full pipeline: generate → validate → fix (retry) → export.
+    Parameterized by _SectionBranchConfig to avoid duplicating ~230 lines per section.
     """
+    name = branch.section_name
+    name_lower = name.lower()
+
     emitter = get_emitter()
     config = state["config"]
     schema = state["dataset_schema"]
     dataset_path = config.dataset.output_path
     messages = list(state["messages"])
-    
-    sql_state = dict(state["sql"])
     max_retries = settings.max_retries
-    
+
+    section_state = dict(state[branch.state_key])
+    difficulties = getattr(config, branch.config_attr).difficulties
+
     # === GENERATE ===
-    emitter.emit_node_start("run_sql_branch", "SQL: Generate → Validate → Export")
-    log_step("SQL Question Generation", section="SQL", status="started")
-    
-    # Set node context for LLM event tracking
-    set_current_node("generate_sql")
-    
-    generator = _get_instance(SQLGenerator)
-    difficulties = config.sql_questions.difficulties
+    emitter.emit_node_start(f"generate_{name_lower}", f"Generating {name} questions and answers")
+    log_step(f"{name} Question Generation", section=name, status="started")
+    set_current_node(f"generate_{name_lower}")
+
+    generator = _get_instance(branch.generator_cls)
     questions = []
-    
+
     for i, difficulty in enumerate(difficulties):
         question_num = i + 1
-        log_info(f"[SQL] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
-        
-        # Extract metadata from previously generated questions for uniqueness
+        log_info(f"[{name}] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
+
         previous_metadata = _extract_question_metadata(questions)
-        
-        qa = generator(
-            schema=schema,
+        gen_kwargs = dict(
             difficulty=difficulty,
             question_number=question_num,
             validation_error="",
             previous_questions_metadata=previous_metadata,
         )
+        if branch.uses_schema:
+            gen_kwargs["schema"] = schema
+
+        qa = generator(**gen_kwargs)
         questions.append(qa)
-        emitter.emit_question_generated("SQL", question_num, qa.question_text, difficulty.level.value)
-    
-    log_step("SQL Question Generation", section="SQL", status="completed")
-    sql_state["questions"] = questions
-    
-    # Switch to validation context
-    set_current_node("validate_sql")
-    
+        emitter.emit_question_generated(name, question_num, qa.question_text, difficulty.level.value)
+
+    log_step(f"{name} Question Generation", section=name, status="completed")
+    emitter.emit_node_end(f"generate_{name_lower}", questions=len(questions))
+    section_state["questions"] = questions
+
     # === VALIDATE + FIX LOOP ===
+    emitter.emit_node_start(f"validate_{name_lower}", f"Validating {name} code")
+    set_current_node(f"validate_{name_lower}")
+    emitter.emit_validation_start(name, "Databricks")
+
     validation_passed = False
     retry_count = 0
     error_messages = []
-    
-    # Emit validation start
-    emitter.emit_validation_start("SQL", "Databricks")
-    
+
     while retry_count <= max_retries:
         try:
-            tool = _get_instance(SQLValidationTool)
+            tool = _get_instance(branch.validation_tool_cls)
             exporter = NotebookExporter(dataset_path=dataset_path)
-            
-            sql_output = SectionOutput(
-                section_name="SQL",
+
+            section_output = SectionOutput(
+                section_name=name,
                 questions=questions,
                 validation_passed=False,
                 retry_count=retry_count,
             )
-            
             notebooks = exporter.export_section(
-                section_output=sql_output,
+                section_output=section_output,
                 schema=schema,
                 include_answer=True,
                 for_validation=False,
             )
-            
-            emitter.emit_status(f"Running SQL validation on Databricks (attempt {retry_count + 1})")
-            
+
+            emitter.emit_status(f"Running {name} validation on Databricks (attempt {retry_count + 1})")
+
             if len(notebooks) >= 2:
                 result = tool._run(
                     notebook_content=notebooks[0].content,
@@ -1807,606 +650,117 @@ def run_sql_branch(state: AgentState) -> dict:
                 )
             else:
                 result = "PASSED"
-            
+
             if result.startswith("PASSED"):
-                log_validation("SQL (Databricks)", passed=True)
-                # Emit final validation result with is_final=True
-                emitter.emit_validation_result(
-                    "SQL", 0, True,
-                    retry_attempt=retry_count,
-                    is_final=True,
-                )
+                log_validation(f"{name} (Databricks)", passed=True)
+                emitter.emit_validation_result(name, 0, True, retry_attempt=retry_count, is_final=True)
                 validation_passed = True
                 break
-            else:
-                log_validation("SQL (Databricks)", passed=False, error=result)
-                error_messages = [result]
-                
-                if retry_count < max_retries:
-                    # Emit intermediate failure (not final, will retry)
-                    emitter.emit_validation_result(
-                        "SQL", 0, False, result[:500],
-                        retry_attempt=retry_count,
-                        is_final=False,
-                    )
-                    
-                    # Fix and retry - switch to fix context
-                    set_current_node("fix_sql")
-                    retry_attempt = retry_count + 1
-                    
-                    # Determine which notebook failed (question or answer)
-                    is_answer_error = _is_answer_notebook_error(result)
-                    notebook_type = "answer" if is_answer_error else "question"
-                    log_info(f"[SQL] Fixing {notebook_type} code (attempt {retry_attempt}/{max_retries})")
-                    
-                    # Emit fix start event with error details
-                    emitter.emit_fix_start("SQL", retry_attempt, max_retries, result)
-                    
-                    fixer = _get_instance(SQLCodeFixer)
-                    
-                    for j, qa in enumerate(questions):
-                        emitter.emit_status(f"Fixing SQL Q{j + 1} ({notebook_type} notebook)")
-                        try:
-                            # Get the correct code to fix based on which notebook failed
-                            if is_answer_error:
-                                code_to_fix = qa.answer_code
-                            else:
-                                # Question notebook error - fix starter_code if it exists, else answer_code
-                                code_to_fix = qa.starter_code if qa.starter_code else qa.answer_code
-                            
-                            # Fixer returns tuple: (fixed_code, explanation)
-                            fixed_code, explanation = fixer(
-                                code=code_to_fix,
-                                error_message=result,
-                                question_text=qa.question_text,
-                                schema=schema,
-                            )
-                            
-                            # Update the correct field based on which notebook failed
-                            if is_answer_error:
-                                questions[j] = qa.model_copy(update={
-                                    "answer_code": fixed_code,
-                                    "explanation": explanation,
-                                })
-                            else:
-                                # For question notebook, update starter_code
-                                questions[j] = qa.model_copy(update={
-                                    "starter_code": fixed_code,
-                                    "explanation": explanation,
-                                })
-                            
-                            log_fix("SQL", j + 1, True, explanation[:50] if explanation else "Fixed")
-                            emitter.emit_fix_applied("SQL", j + 1, explanation or f"{notebook_type.capitalize()} code fixed successfully")
-                        except Exception as e:
-                            log_fix("SQL", j + 1, False)
-                            log_debug(f"[SQL] Fix error for Q{j + 1}: {e}")
-                            emitter.emit_fix_failed("SQL", j + 1, str(e))
-                    
-                    # Switch back to validation context for next iteration
-                    set_current_node("validate_sql")
-                    emitter.emit_status(f"Re-validating SQL code (attempt {retry_attempt + 1})")
-                    retry_count += 1
-                else:
-                    # Max retries reached, emit final failure result
-                    emitter.emit_validation_result(
-                        "SQL", 0, False, result[:500],
-                        retry_attempt=retry_count,
-                        is_final=True,
-                    )
-                    break
-                    
+
+            # Validation failed
+            log_validation(f"{name} (Databricks)", passed=False, error=result)
+            error_messages = [result]
+
+            if retry_count >= max_retries:
+                emitter.emit_validation_result(name, 0, False, result[:500], retry_attempt=retry_count, is_final=True)
+                break
+
+            emitter.emit_validation_result(name, 0, False, result[:500], retry_attempt=retry_count, is_final=False)
+
+            # Fix and retry
+            emitter.emit_node_end(f"validate_{name_lower}", passed=False, retry_count=retry_count)
+            set_current_node(f"fix_{name_lower}")
+            emitter.emit_node_start(f"fix_{name_lower}", f"Fixing {name} code")
+            retry_attempt = retry_count + 1
+            is_answer_error = _is_answer_notebook_error(result)
+            notebook_type = "answer" if is_answer_error else "question"
+            log_info(f"[{name}] Fixing {notebook_type} code (attempt {retry_attempt}/{max_retries})")
+            emitter.emit_fix_start(name, retry_attempt, max_retries, result)
+
+            fixer = _get_instance(branch.fixer_cls)
+            for j, qa in enumerate(questions):
+                emitter.emit_status(f"Fixing {name} Q{j + 1} ({notebook_type} notebook)")
+                try:
+                    code_to_fix = qa.answer_code if is_answer_error else (qa.starter_code or qa.answer_code)
+                    fix_kwargs = dict(code=code_to_fix, error_message=result, question_text=qa.question_text)
+                    if branch.uses_schema:
+                        fix_kwargs["schema"] = schema
+
+                    fixed_code, explanation = fixer(**fix_kwargs)
+                    update_field = "answer_code" if is_answer_error else "starter_code"
+                    questions[j] = qa.model_copy(update={update_field: fixed_code, "explanation": explanation})
+
+                    log_fix(name, j + 1, True, explanation[:50] if explanation else "Fixed")
+                    emitter.emit_fix_applied(name, j + 1, explanation or f"{notebook_type.capitalize()} code fixed successfully")
+                except Exception as e:
+                    log_fix(name, j + 1, False)
+                    log_debug(f"[{name}] Fix error for Q{j + 1}: {e}")
+                    emitter.emit_fix_failed(name, j + 1, str(e))
+
+            emitter.emit_node_end(f"fix_{name_lower}", fixes_applied=len(questions))
+            set_current_node(f"validate_{name_lower}")
+            emitter.emit_node_start(f"validate_{name_lower}", f"Re-validating {name} code")
+            emitter.emit_status(f"Re-validating {name} code (attempt {retry_attempt + 1})")
+            retry_count += 1
+
         except Exception as e:
-            log_debug(f"SQL validation skipped: {e}")
+            log_debug(f"{name} validation skipped: {e}")
             validation_passed = True
             break
-    
-    sql_state["questions"] = questions
-    sql_state["validation_passed"] = validation_passed
-    sql_state["retry_count"] = retry_count
-    sql_state["error_messages"] = error_messages
-    sql_state["completed"] = True
-    
+
+    emitter.emit_node_end(f"validate_{name_lower}", passed=validation_passed, retry_count=retry_count)
+
+    section_state.update(
+        questions=questions,
+        validation_passed=validation_passed,
+        retry_count=retry_count,
+        error_messages=error_messages,
+        completed=True,
+    )
+
     # === EXPORT ===
+    result_dict: dict = {branch.state_key: section_state, "messages": messages}
+
     if validation_passed or retry_count >= max_retries:
-        log_step("SQL Export", section="SQL", status="started")
+        emitter.emit_node_start(f"export_{name_lower}", f"Exporting {name} notebooks")
+        log_step(f"{name} Export", section=name, status="started")
         exporter = NotebookExporter(dataset_path=dataset_path)
-        
-        sql_output = SectionOutput(
-            section_name="SQL",
+
+        final_output = SectionOutput(
+            section_name=name,
             questions=questions,
             validation_passed=validation_passed,
             retry_count=retry_count,
             error_messages=error_messages,
         )
-        
         notebooks = exporter.export_section(
-            section_output=sql_output,
-            schema=schema,
-            include_answer=True,
-            for_validation=False,
+            section_output=final_output, schema=schema, include_answer=True, for_validation=False,
         )
-        
-        section_metadata = exporter.create_section_metadata_csv(sql_output)
-        sql_state["section_metadata"] = section_metadata
-        
-        log_info(f"📓 SQL: Exported {len(notebooks)} notebooks")
-        log_step("SQL Export", section="SQL", status="completed")
-        
-        # Clear node context
+        section_state["section_metadata"] = exporter.create_section_metadata_csv(final_output)
+        section_state["section_rubric"] = exporter.create_section_rubric_json(final_output)
+
+        log_info(f"📓 {name}: Exported {len(notebooks)} notebooks")
+        log_step(f"{name} Export", section=name, status="completed")
+
         set_current_node(None)
-        emitter.emit_node_end("run_sql_branch", notebooks=len(notebooks))
-        
-        return {
-            "sql": sql_state,
-            "notebooks": notebooks,
-            "messages": messages,
-        }
-    
-    # Clear node context
-    set_current_node(None)
-    emitter.emit_node_end("run_sql_branch", notebooks=0)
-    return {
-        "sql": sql_state,
-        "messages": messages,
-    }
+        emitter.emit_node_end(f"export_{name_lower}", notebooks=len(notebooks))
+        result_dict["notebooks"] = notebooks
+    else:
+        set_current_node(None)
+
+    return result_dict
+
+
+def run_sql_branch(state: AgentState) -> dict:
+    """Run the complete SQL branch: generate → validate → fix → export."""
+    return _run_section_branch(state, _SQL_BRANCH)
 
 
 def run_python_branch(state: AgentState) -> dict:
     """Run the complete Python branch: generate → validate → fix → export."""
-    emitter = get_emitter()
-    config = state["config"]
-    schema = state["dataset_schema"]
-    dataset_path = config.dataset.output_path
-    messages = list(state["messages"])
-    
-    python_state = dict(state["python"])
-    max_retries = settings.max_retries
-    
-    # === GENERATE ===
-    emitter.emit_node_start("run_python_branch", "Python: Generate → Validate → Export")
-    log_step("Python Question Generation", section="Python", status="started")
-    
-    # Set node context for LLM event tracking
-    set_current_node("generate_python")
-    
-    generator = _get_instance(PythonGenerator)
-    difficulties = config.python_questions.difficulties
-    questions = []
-    
-    for i, difficulty in enumerate(difficulties):
-        question_num = i + 1
-        log_info(f"[Python] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
-        
-        # Extract metadata from previously generated questions for uniqueness
-        previous_metadata = _extract_question_metadata(questions)
-        
-        qa = generator(
-            difficulty=difficulty,
-            question_number=question_num,
-            validation_error="",
-            previous_questions_metadata=previous_metadata,
-        )
-        questions.append(qa)
-        emitter.emit_question_generated("Python", question_num, qa.question_text, difficulty.level.value)
-    
-    log_step("Python Question Generation", section="Python", status="completed")
-    python_state["questions"] = questions
-    
-    # Switch to validation context
-    set_current_node("validate_python")
-    
-    # === VALIDATE + FIX LOOP ===
-    validation_passed = False
-    retry_count = 0
-    error_messages = []
-    
-    # Emit validation start
-    emitter.emit_validation_start("Python", "Databricks")
-    
-    while retry_count <= max_retries:
-        try:
-            tool = _get_instance(PythonValidationTool)
-            exporter = NotebookExporter(dataset_path=dataset_path)
-            
-            python_output = SectionOutput(
-                section_name="Python",
-                questions=questions,
-                validation_passed=False,
-                retry_count=retry_count,
-            )
-            
-            notebooks = exporter.export_section(
-                section_output=python_output,
-                schema=schema,
-                include_answer=True,
-                for_validation=False,
-            )
-            
-            emitter.emit_status(f"Running Python validation on Databricks (attempt {retry_count + 1})")
-            
-            if len(notebooks) >= 2:
-                result = tool._run(
-                    notebook_content=notebooks[0].content,
-                    answer_notebook_content=notebooks[1].content,
-                    dataset_path=dataset_path,
-                )
-            elif notebooks:
-                result = tool._run(
-                    notebook_content=notebooks[0].content,
-                    dataset_path=dataset_path,
-                )
-            else:
-                result = "PASSED"
-            
-            if result.startswith("PASSED"):
-                log_validation("Python (Databricks)", passed=True)
-                # Emit final validation result with is_final=True
-                emitter.emit_validation_result(
-                    "Python", 0, True,
-                    retry_attempt=retry_count,
-                    is_final=True,
-                )
-                validation_passed = True
-                break
-            else:
-                log_validation("Python (Databricks)", passed=False, error=result)
-                error_messages = [result]
-                
-                if retry_count < max_retries:
-                    # Emit intermediate failure (not final, will retry)
-                    emitter.emit_validation_result(
-                        "Python", 0, False, result[:500],
-                        retry_attempt=retry_count,
-                        is_final=False,
-                    )
-                    
-                    # Switch to fix context
-                    set_current_node("fix_python")
-                    retry_attempt = retry_count + 1
-                    
-                    # Determine which notebook failed (question or answer)
-                    is_answer_error = _is_answer_notebook_error(result)
-                    notebook_type = "answer" if is_answer_error else "question"
-                    log_info(f"[Python] Fixing {notebook_type} code (attempt {retry_attempt}/{max_retries})")
-                    
-                    # Emit fix start event with error details
-                    emitter.emit_fix_start("Python", retry_attempt, max_retries, result)
-                    
-                    fixer = _get_instance(PythonCodeFixer)
-                    
-                    for j, qa in enumerate(questions):
-                        emitter.emit_status(f"Fixing Python Q{j + 1} ({notebook_type} notebook)")
-                        try:
-                            # Get the correct code to fix based on which notebook failed
-                            if is_answer_error:
-                                code_to_fix = qa.answer_code
-                            else:
-                                # Question notebook error - fix starter_code if it exists, else answer_code
-                                code_to_fix = qa.starter_code if qa.starter_code else qa.answer_code
-                            
-                            # Fixer returns tuple: (fixed_code, explanation)
-                            # Note: PythonCodeFixer doesn't take schema parameter
-                            fixed_code, explanation = fixer(
-                                code=code_to_fix,
-                                error_message=result,
-                                question_text=qa.question_text,
-                            )
-                            
-                            # Update the correct field based on which notebook failed
-                            if is_answer_error:
-                                questions[j] = qa.model_copy(update={
-                                    "answer_code": fixed_code,
-                                    "explanation": explanation,
-                                })
-                            else:
-                                # For question notebook, update starter_code
-                                questions[j] = qa.model_copy(update={
-                                    "starter_code": fixed_code,
-                                    "explanation": explanation,
-                                })
-                            
-                            log_fix("Python", j + 1, True, explanation[:50] if explanation else "Fixed")
-                            emitter.emit_fix_applied("Python", j + 1, explanation or f"{notebook_type.capitalize()} code fixed successfully")
-                        except Exception as e:
-                            log_fix("Python", j + 1, False)
-                            log_debug(f"[Python] Fix error for Q{j + 1}: {e}")
-                            emitter.emit_fix_failed("Python", j + 1, str(e))
-                    
-                    # Switch back to validation context for next iteration
-                    set_current_node("validate_python")
-                    emitter.emit_status(f"Re-validating Python code (attempt {retry_attempt + 1})")
-                    retry_count += 1
-                else:
-                    # Max retries reached, emit final failure result
-                    emitter.emit_validation_result(
-                        "Python", 0, False, result[:500],
-                        retry_attempt=retry_count,
-                        is_final=True,
-                    )
-                    break
-                    
-        except Exception as e:
-            log_debug(f"Python validation skipped: {e}")
-            validation_passed = True
-            break
-    
-    python_state["questions"] = questions
-    python_state["validation_passed"] = validation_passed
-    python_state["retry_count"] = retry_count
-    python_state["error_messages"] = error_messages
-    python_state["completed"] = True
-    
-    # === EXPORT ===
-    if validation_passed or retry_count >= max_retries:
-        log_step("Python Export", section="Python", status="started")
-        exporter = NotebookExporter(dataset_path=dataset_path)
-        
-        python_output = SectionOutput(
-            section_name="Python",
-            questions=questions,
-            validation_passed=validation_passed,
-            retry_count=retry_count,
-            error_messages=error_messages,
-        )
-        
-        notebooks = exporter.export_section(
-            section_output=python_output,
-            schema=schema,
-            include_answer=True,
-            for_validation=False,
-        )
-        
-        section_metadata = exporter.create_section_metadata_csv(python_output)
-        python_state["section_metadata"] = section_metadata
-        
-        log_info(f"📓 Python: Exported {len(notebooks)} notebooks")
-        log_step("Python Export", section="Python", status="completed")
-        
-        # Clear node context
-        set_current_node(None)
-        emitter.emit_node_end("run_python_branch", notebooks=len(notebooks))
-        
-        return {
-            "python": python_state,
-            "notebooks": notebooks,
-            "messages": messages,
-        }
-    
-    # Clear node context
-    set_current_node(None)
-    emitter.emit_node_end("run_python_branch", notebooks=0)
-    return {
-        "python": python_state,
-        "messages": messages,
-    }
+    return _run_section_branch(state, _PYTHON_BRANCH)
 
 
 def run_spark_branch(state: AgentState) -> dict:
     """Run the complete Spark branch: generate → validate → fix → export."""
-    emitter = get_emitter()
-    config = state["config"]
-    schema = state["dataset_schema"]
-    dataset_path = config.dataset.output_path
-    messages = list(state["messages"])
-    
-    spark_state = dict(state["spark"])
-    max_retries = settings.max_retries
-    
-    # === GENERATE ===
-    emitter.emit_node_start("run_spark_branch", "Spark: Generate → Validate → Export")
-    log_step("Spark Question Generation", section="Spark", status="started")
-    
-    # Set node context for LLM event tracking
-    set_current_node("generate_spark")
-    
-    generator = _get_instance(SparkGenerator)
-    difficulties = config.spark_questions.difficulties
-    questions = []
-    
-    for i, difficulty in enumerate(difficulties):
-        question_num = i + 1
-        log_info(f"[Spark] Generating Q{question_num} ({difficulty.level.value}, {difficulty.points}pts)")
-        
-        # Extract metadata from previously generated questions for uniqueness
-        previous_metadata = _extract_question_metadata(questions)
-        
-        qa = generator(
-            schema=schema,
-            difficulty=difficulty,
-            question_number=question_num,
-            validation_error="",
-            previous_questions_metadata=previous_metadata,
-        )
-        questions.append(qa)
-        emitter.emit_question_generated("Spark", question_num, qa.question_text, difficulty.level.value)
-    
-    log_step("Spark Question Generation", section="Spark", status="completed")
-    spark_state["questions"] = questions
-    
-    # Switch to validation context
-    set_current_node("validate_spark")
-    
-    # === VALIDATE + FIX LOOP ===
-    validation_passed = False
-    retry_count = 0
-    error_messages = []
-    
-    # Emit validation start
-    emitter.emit_validation_start("Spark", "Databricks")
-    
-    while retry_count <= max_retries:
-        try:
-            tool = _get_instance(SparkValidationTool)
-            exporter = NotebookExporter(dataset_path=dataset_path)
-            
-            spark_output = SectionOutput(
-                section_name="Spark",
-                questions=questions,
-                validation_passed=False,
-                retry_count=retry_count,
-            )
-            
-            notebooks = exporter.export_section(
-                section_output=spark_output,
-                schema=schema,
-                include_answer=True,
-                for_validation=False,
-            )
-            
-            emitter.emit_status(f"Running Spark validation on Databricks (attempt {retry_count + 1})")
-            
-            if len(notebooks) >= 2:
-                result = tool._run(
-                    notebook_content=notebooks[0].content,
-                    answer_notebook_content=notebooks[1].content,
-                    dataset_path=dataset_path,
-                )
-            elif notebooks:
-                result = tool._run(
-                    notebook_content=notebooks[0].content,
-                    dataset_path=dataset_path,
-                )
-            else:
-                result = "PASSED"
-            
-            if result.startswith("PASSED"):
-                log_validation("Spark (Databricks)", passed=True)
-                # Emit final validation result with is_final=True
-                emitter.emit_validation_result(
-                    "Spark", 0, True,
-                    retry_attempt=retry_count,
-                    is_final=True,
-                )
-                validation_passed = True
-                break
-            else:
-                log_validation("Spark (Databricks)", passed=False, error=result)
-                error_messages = [result]
-                
-                if retry_count < max_retries:
-                    # Emit intermediate failure (not final, will retry)
-                    emitter.emit_validation_result(
-                        "Spark", 0, False, result[:500],
-                        retry_attempt=retry_count,
-                        is_final=False,
-                    )
-                    
-                    # Switch to fix context
-                    set_current_node("fix_spark")
-                    retry_attempt = retry_count + 1
-                    
-                    # Determine which notebook failed (question or answer)
-                    is_answer_error = _is_answer_notebook_error(result)
-                    notebook_type = "answer" if is_answer_error else "question"
-                    log_info(f"[Spark] Fixing {notebook_type} code (attempt {retry_attempt}/{max_retries})")
-                    
-                    # Emit fix start event with error details
-                    emitter.emit_fix_start("Spark", retry_attempt, max_retries, result)
-                    
-                    fixer = _get_instance(SparkCodeFixer)
-                    
-                    for j, qa in enumerate(questions):
-                        emitter.emit_status(f"Fixing Spark Q{j + 1} ({notebook_type} notebook)")
-                        try:
-                            # Get the correct code to fix based on which notebook failed
-                            if is_answer_error:
-                                code_to_fix = qa.answer_code
-                            else:
-                                # Question notebook error - fix starter_code if it exists, else answer_code
-                                code_to_fix = qa.starter_code if qa.starter_code else qa.answer_code
-                            
-                            # Fixer returns tuple: (fixed_code, explanation)
-                            fixed_code, explanation = fixer(
-                                code=code_to_fix,
-                                error_message=result,
-                                question_text=qa.question_text,
-                                schema=schema,
-                            )
-                            
-                            # Update the correct field based on which notebook failed
-                            if is_answer_error:
-                                questions[j] = qa.model_copy(update={
-                                    "answer_code": fixed_code,
-                                    "explanation": explanation,
-                                })
-                            else:
-                                # For question notebook, update starter_code
-                                questions[j] = qa.model_copy(update={
-                                    "starter_code": fixed_code,
-                                    "explanation": explanation,
-                                })
-                            
-                            log_fix("Spark", j + 1, True, explanation[:50] if explanation else "Fixed")
-                            emitter.emit_fix_applied("Spark", j + 1, explanation or f"{notebook_type.capitalize()} code fixed successfully")
-                        except Exception as e:
-                            log_fix("Spark", j + 1, False)
-                            log_debug(f"[Spark] Fix error for Q{j + 1}: {e}")
-                            emitter.emit_fix_failed("Spark", j + 1, str(e))
-                    
-                    # Switch back to validation context for next iteration
-                    set_current_node("validate_spark")
-                    emitter.emit_status(f"Re-validating Spark code (attempt {retry_attempt + 1})")
-                    retry_count += 1
-                else:
-                    # Max retries reached, emit final failure result
-                    emitter.emit_validation_result(
-                        "Spark", 0, False, result[:500],
-                        retry_attempt=retry_count,
-                        is_final=True,
-                    )
-                    break
-                    
-        except Exception as e:
-            log_debug(f"Spark validation skipped: {e}")
-            validation_passed = True
-            break
-    
-    spark_state["questions"] = questions
-    spark_state["validation_passed"] = validation_passed
-    spark_state["retry_count"] = retry_count
-    spark_state["error_messages"] = error_messages
-    spark_state["completed"] = True
-    
-    # === EXPORT ===
-    if validation_passed or retry_count >= max_retries:
-        log_step("Spark Export", section="Spark", status="started")
-        exporter = NotebookExporter(dataset_path=dataset_path)
-        
-        spark_output = SectionOutput(
-            section_name="Spark",
-            questions=questions,
-            validation_passed=validation_passed,
-            retry_count=retry_count,
-            error_messages=error_messages,
-        )
-        
-        notebooks = exporter.export_section(
-            section_output=spark_output,
-            schema=schema,
-            include_answer=True,
-            for_validation=False,
-        )
-        
-        section_metadata = exporter.create_section_metadata_csv(spark_output)
-        spark_state["section_metadata"] = section_metadata
-        
-        log_info(f"📓 Spark: Exported {len(notebooks)} notebooks")
-        log_step("Spark Export", section="Spark", status="completed")
-        
-        # Clear node context
-        set_current_node(None)
-        emitter.emit_node_end("run_spark_branch", notebooks=len(notebooks))
-        
-        return {
-            "spark": spark_state,
-            "notebooks": notebooks,
-            "messages": messages,
-        }
-    
-    # Clear node context
-    set_current_node(None)
-    emitter.emit_node_end("run_spark_branch", notebooks=0)
-    return {
-        "spark": spark_state,
-        "messages": messages,
-    }
+    return _run_section_branch(state, _SPARK_BRANCH)

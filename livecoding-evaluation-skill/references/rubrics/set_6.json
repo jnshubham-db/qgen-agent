@@ -1,0 +1,108 @@
+{
+    "SQL": {
+      "1": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Are there any null values in each column? — no partial credit.",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Number of workload hours each day for workspaceId(s) with total workload hours > 20000.",
+          "Partial_marking": [
+            { "points": -10, "summary": "Deduct if more than 2 subqueries are used" }
+          ]
+        }
+      },
+      "3": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Rank items by extended price and track cumulative quantity per order.",
+          "Partial_marking": [
+            { "points": -10, "summary": "Deduct if more than 1 subquery is used" },
+            { "points": 10, "summary": "Correct ranking using window function" },
+            { "points": 10, "summary": "Correct cumulative sum (cumulative aggregate)" }
+          ]
+        }
+      }
+    },
+    "Scala": {
+      "1": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Balanced parentheses in a string.",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "One-liner to flatten a nested list preserving order.",
+          "Partial_marking": []
+        }
+      },
+      "3": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Group tuples by sum; return a map {sum: List[(Int,Int)]}.",
+          "Partial_marking": [
+            { "points": 5, "summary": "Compute sum per tuple" },
+            { "points": 15, "summary": "Correct mapping sum → tuples" },
+            { "points": 15, "summary": "Correct handling for negative and zero sums" }
+          ]
+        }
+      }
+    },
+    "Spark": {
+      "1": {
+        "Points": 10,
+        "Grading Criteria": {
+          "Summary": "Reduce number of Spark jobs by caching/persisting to avoid recomputation.",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 20,
+        "Grading Criteria": {
+          "Summary": "Avg transaction per (city_id, retailer_id) — remove cross join; use native aggregation.",
+          "Partial_marking": [
+            { "points": 10, "summary": "Remove cross join" },
+            { "points": 10, "summary": "Rewrite with native aggregation on existing columns" }
+          ]
+        }
+      },
+      "3": {
+        "Points": 20,
+        "Grading Criteria": {
+          "Summary": "Split transactions into high/low; aggregate total spend per state.",
+          "Partial_marking": [
+            { "points": -10, "summary": "Remove unnecessary repartition" },
+            { "points": 10, "summary": "Cache after repartition at correct place" }
+          ]
+        }
+      },
+      "4": {
+        "Points": 20,
+        "Grading Criteria": {
+          "Summary": "Label transactions 'high value' (>1000) and rank within city by amount.",
+          "Partial_marking": [
+            { "points": -10, "summary": "Remove UDF" },
+            { "points": 10, "summary": "Implement without UDF" }
+          ]
+        }
+      },
+      "5": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Sum by city, join with city details, write results — handle skew via salting.",
+          "Partial_marking": [
+            { "points": 10, "summary": "Identify skewed join column and apply salting" },
+            { "points": 10, "summary": "Identify salting as solution" },
+            { "points": 10, "summary": "Write salting code" }
+          ]
+        }
+      }
+    }
+}

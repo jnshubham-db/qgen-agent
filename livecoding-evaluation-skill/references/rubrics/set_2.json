@@ -1,0 +1,67 @@
+{
+    "SQL": {
+    "1": {
+        "Points": 30,
+        "Grading Criteria": {
+        "Summary": "Filters/Joins: free plan users watching multiple days — no partial credit.",
+        "Partial_marking": []
+        }
+    },
+    "2": {
+        "Points": 30,
+        "Grading Criteria": {
+        "Summary": "Window function: most recent content per user — no partial credit.",
+        "Partial_marking": []
+        }
+    },
+    "3": {
+        "Points": 40,
+        "Grading Criteria": {
+        "Summary": "Window functions + subqueries: most watching users.",
+        "Partial_marking": [
+            { "points": 20, "summary": "Use of window function and grouping" },
+            { "points": 20, "summary": "Correct solution" }
+        ]
+        }
+    }
+    },
+    "Python": {
+    "1": {
+        "Points": 30,
+        "Grading Criteria": {
+        "Summary": "Mask every character with '*'.",
+        "Partial_marking": [
+            { "points": 20, "summary": "Mask word except first and last character" },
+            { "points": 10, "summary": "Add masking for characters occurring only once (with previous masking)" }
+        ]
+        }
+    },
+    "2": {
+        "Points": 30,
+        "Grading Criteria": {
+        "Summary": "Sum of first n natural numbers — full credit for correct solution.",
+        "Partial_marking": []
+        }
+    },
+    "3": {
+        "Points": 40,
+        "Grading Criteria": {
+        "Summary": "Unique pairs summing to target.",
+        "Partial_marking": [
+            { "points": 10, "summary": "Suggest sorting of source array" },
+            { "points": 30, "summary": "Correct output" }
+        ]
+        }
+    }
+    },
+    "Spark": {
+    "1": { "Points": 16.67, "Grading Criteria": { "Summary": "Explicit schema instead of inferSchema (credit even if not typed explicitly)", "Partial_marking": [] } },
+    "2": { "Points": 16.67, "Grading Criteria": { "Summary": "Read directory/array of file paths vs multiple union()", "Partial_marking": [] } },
+    "3": { "Points": 16.67, "Grading Criteria": { "Summary": "Remove coalesce", "Partial_marking": [] } },
+    "4": { "Points": 16.67, "Grading Criteria": { "Summary": "Use withColumns/select() vs multiple withColumn()", "Partial_marking": [] } },
+    "5": { "Points": 16.67, "Grading Criteria": { "Summary": "Avoid UDFs", "Partial_marking": [] } },
+    "6": { "Points": 16.67, "Grading Criteria": { "Summary": "Broadcast join for small lookup tables", "Partial_marking": [] } },
+    "7": { "Points": 16.67, "Grading Criteria": { "Summary": "Filter before join (predicate pushdown)", "Partial_marking": [] } },
+    "8": { "Points": 16.67, "Grading Criteria": { "Summary": "Remove unnecessary repartition while write", "Partial_marking": [] } }
+    }
+}

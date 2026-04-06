@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrated exceptional technical proficiency across SQL, Python, and Spark, earning perfect scores in all three sections (100/100 SQL, 100/100 Python, 120/120 Spark). They showed strong command of both foundational concepts and advanced topics like window functions, Spark optimization patterns, and Delta Lake operations. The candidate is clearly well-prepared for a data engineering role requiring these core competencies.",
+    "Pros/Strengths": "Consistently correct and well-structured solutions across all domains, demonstrating both breadth and depth of knowledge. Particularly strong in Spark optimization \u2014 correctly identified all anti-patterns (collect loops, missing column pruning, arbitrary repartitioning) and applied best practices including replaceWhere for selective overwrites. SQL solutions showed confident use of window functions, correlated subqueries, and proper date handling.",
+    "Cons/Weaknesses": "Minor stylistic improvements could be made: Python solutions could be more idiomatic (e.g., generator expressions over explicit loops) and lacked type hints and documentation. In SQL, the correlated subquery approach in Q3, while correct, could be less performant at scale than a CTE-based alternative. These are polish-level observations with no substantive knowledge gaps identified."
+  },
+  "finalScore": 100.0,
+  "sectionResults": {
+    "SQL": 100.0,
+    "Spark": 100.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+        "Comments": "Correct GROUP BY, AVG aggregation, proper aliasing, and ORDER BY descending. Perfect solution."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+        "Comments": "Correctly uses TO_DATE for the pickup date, RANK() window function partitioned by date and ordered by trip_distance DESC. Perfect solution."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day.",
+        "Comments": "Correlated subquery correctly computes the average trip distance per pickup day and filters trips exceeding that average. Logically correct and complete."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) which is a DataFrame API filter enabling predicate pushdown. Removes the collect() + Python loop approach."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate uses .select('pickup_zip', 'tpep_pickup_datetime', 'fare_amount', 'trip_distance') to select only the required columns, properly implementing column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "The optimized solution completely removes collect() and Python for-loop, using only lazy DataFrame transformations throughout."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filters use built-in Spark column expressions: F.col('trip_distance') > 0 and F.col('fare_amount') >= 0. No UDFs used."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate correctly identifies repartition(5000) as a bottleneck, removes it, and suggests repartition by pickup_date as a reasonable alternative. Uses partitionBy in the write."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Candidate uses replaceWhere option with a date predicate to selectively overwrite only 2016 data, combined with partitionBy('pickup_date') and Delta format. This is the correct approach."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "Correct implementation using a loop with modulo check. Handles empty lists (returns 0 naturally) and does not modify the original list. Both test cases produce correct output (12 and 0). Could be more Pythonic with a generator expression but functionally correct."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "Clean one-liner list comprehension that correctly flattens the nested list. Output matches expected [1, 2, 3, 4, 5]. Idiomatic Python approach."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}. Partial: 5 pts for computing sum, 15 pts for correct mapping, 15 pts for negative/zero handling.",
+        "Comments": "Excellent solution. Correctly computes sum per tuple (5/5). Uses sets to ensure uniqueness and converts to sorted lists for correct mapping (15/15). Properly groups negative sums under 'negative' and zero sums under 'zero' (15/15). Clean, readable code with appropriate use of data structures."
+      }
+    ]
+  }
+}

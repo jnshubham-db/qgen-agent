@@ -1,0 +1,84 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates excellent coding proficiency in SQL (98/100) and Python (100/100), with strong command of CTEs, window functions, algorithmic problem-solving, and Pythonic idioms. However, the Spark section (60/100) reveals a significant gap between implementation skills and the ability to articulate conceptual understanding of distributed computing internals. Overall, the candidate has a strong technical foundation but needs to develop deeper explanatory skills around Spark optimization concepts to be fully role-ready.",
+    "Pros/Strengths": "Exceptional coding ability across all three domains \u2014 clean, efficient, and well-structured solutions using optimal algorithms (O(n) approaches in Python), advanced SQL patterns (nested window functions, CTEs), and correct Spark optimization techniques (UDF replacement, explicit schemas, equi-join splitting). The candidate consistently demonstrates Pythonic idioms, proper edge case handling, and the ability to provide multiple solution approaches showing depth of understanding.",
+    "Cons/Weaknesses": "The most impactful gap is the consistent failure to provide written explanations when questions explicitly require them \u2014 losing 30 points in Spark for not explaining schema inference overhead and BroadcastNestedLoopJoin's cartesian product impact. Additionally, the Spark Q3 solution had potential logical equivalence issues with the left_anti join approach, and a minor NULL handling oversight in SQL Q2 suggests occasional attention-to-detail lapses in edge cases."
+  },
+  "finalScore": 84.0,
+  "sectionResults": {
+    "SQL": 98.0,
+    "Spark": 60.0,
+    "Python": 100.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Correct department average calculation (15 pts) + Filter salary > dept avg AND hire_date < 2023 (15 pts)",
+        "Comments": "Excellent solution using a CTE for department averages, proper JOIN, and correct WHERE clause filtering both salary above department average and hire year before 2023. All required columns returned via e.*."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 28.0,
+        "gradingCriteria": "Correct counts per tier handling NULLs (15 pts) + Correct ratio returns/orders (10 pts) + All 4 required columns (5 pts)",
+        "Comments": "Good approach with two CTEs and LEFT JOIN. NULL handling for return_id is correct (WHERE return_id IS NOT NULL). Return rate uses COALESCE correctly. Minor issue: total_returns shows NULL instead of 0 for Silver tier since COALESCE is only applied to the rate, not the count column. Otherwise fully correct."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Total spending per customer and rank within tier (15 pts) + Tier average & difference from average (20 pts) + All 5 required columns (5 pts)",
+        "Comments": "Excellent solution using nested window functions over aggregates (AVG(SUM(amount)) OVER). RANK() correctly partitioned by tier. All 5 required columns present. Clean CTE structure with good ordering logic. Solution 2 also demonstrates understanding but Solution 1 is the polished answer."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Identify bottlenecks; replace Python UDFs and inefficient DF creation. 10 pts for identification, 15 pts for native Spark functions.",
+        "Comments": "Candidate correctly replaced the UDF with native Spark expression `col('value') ** 2` and noted 'Inbuilt functions instead of udf'. DataFrame creation using spark.range() is efficient. Full marks awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 15.0,
+        "gradingCriteria": "Explain schema inference overhead (10 pts); define explicit nested schema (10 pts); apply schema before read (5 pts).",
+        "Comments": "Candidate correctly defined an explicit StructType with nested StructType and ArrayType (10 pts) and applied it with .schema(schema).json(path) (5 pts). However, no explanation was provided for why inferSchema is slow (requires a full scan of the data), losing 10 points."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Explain BNLJ cartesian product & impact (20 pts); optimization implementation (20 pts); same logical output (10 pts).",
+        "Comments": "No explicit explanation of why BroadcastNestedLoopJoin is a bottleneck (0/20 for explanation). The optimization approach of splitting OR-condition joins into two equi-joins with union is the correct pattern, and broadcast hints are used appropriately (15/20 for implementation). However, the left_anti logic may not perfectly preserve the original semantics \u2014 rows matching on both key and id could produce different results than the original OR join (5/10 for logical equivalence)."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "String parsing logic (15), Dictionary creation with correct mapping (12), Return correct structure - list of dicts (3)",
+        "Comments": "Excellent solution. The candidate provided three progressively more Pythonic implementations, all correct. The final version using dict() with a generator expression and split('=', 1) is clean and handles edge cases like values containing '='. Full marks awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Pair-finding logic (15), Return only unique pairs (10), Pairs sorted ascending as tuples (5)",
+        "Comments": "Clean O(n) solution using two sets \u2014 one for seen numbers and one for result pairs. Uses tuple(sorted(...)) to ensure ascending order within each pair, and a set for uniqueness. All criteria fully met."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Track opening/closing correctly (20), Handle early closing ')' (15), Final validation returns correct boolean (5)",
+        "Comments": "Efficient counter-based approach. Correctly increments/decrements for '(' and ')', returns False immediately when counter goes negative (early closing detection), and checks bal == 0 at the end for final validation. All criteria fully met."
+      }
+    ]
+  }
+}

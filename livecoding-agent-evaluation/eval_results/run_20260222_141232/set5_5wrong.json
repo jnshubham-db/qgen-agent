@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate shows a highly uneven profile: exceptional Spark/PySpark optimization skills (120/120) but failed to provide answers for SQL (0/100) and most Python questions (30/100). The majority of unanswered questions contain placeholder text suggesting intentional removal rather than lack of time, making it impossible to assess foundational SQL and Python competencies. Overall readiness for a data engineering role cannot be confirmed given the critical gaps in SQL and Python fundamentals.",
+    "Pros/Strengths": "The Spark section demonstrates production-grade PySpark expertise, including correct use of predicate pushdown, column pruning, DataFrame-only pipelines, and Delta Lake selective overwrite with replaceWhere \u2014 all implemented cleanly with well-commented code. The one completed Python answer shows idiomatic use of list comprehensions for nested list flattening. These results indicate strong applied knowledge of distributed data processing and Spark optimization patterns.",
+    "Cons/Weaknesses": "All three SQL questions and two of three Python questions were left unanswered or contained broken placeholder text, leaving fundamental skills in SQL aggregation, window functions, subqueries, function writing, and dictionary-based grouping entirely undemonstrated. The absence of SQL answers is particularly concerning for a data engineering role where SQL proficiency is essential. Without evidence of these core competencies, the candidate's strong Spark performance alone is insufficient to recommend advancement."
+  },
+  "finalScore": 49.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 100.0,
+    "Python": 30.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+        "Comments": "No SQL code was provided. The answer section only contains 'Answer removed intentionally (wrong-1)'."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+        "Comments": "No SQL code was provided. The answer section only contains 'Answer removed intentionally (wrong-5)'."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Trips where distance > average distance for pickup day.",
+        "Comments": "No SQL code was provided. The answer section only contains 'Answer removed intentionally (wrong-3)'. No partial credit can be awarded as there is no subquery or any code to evaluate."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Filter pushdown on year using DataFrame API",
+        "Comments": "Candidate correctly uses .where(F.year('tpep_pickup_datetime') == 2016) which is a DataFrame API filter enabling predicate pushdown. The code cell solution is correct despite the broken markdown explanation."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Column pruning via explicit select",
+        "Comments": "Candidate explicitly selects only the 4 required columns (pickup_zip, tpep_pickup_datetime, fare_amount, trip_distance) using .select(), demonstrating proper column pruning."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "No collect()/toPandas()/Python loops; use DataFrames",
+        "Comments": "The entire pipeline uses DataFrame API operations (select, where, groupBy, agg, write). No collect(), toPandas(), or Python loops are present anywhere in the solution."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "DQ filtering w/o UDFs; use built-in expressions",
+        "Comments": "Data quality filtering uses built-in Spark expressions: F.col('trip_distance') > 0 and F.col('fare_amount') >= 0. No UDFs are used."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition",
+        "Comments": "Candidate avoids arbitrary large repartition (comments out repartition and explains why repartition(5000) is bad). Uses partitionBy('pickup_date') in the write which is reasonable."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 20.0,
+        "gradingCriteria": "Strategy for selective partition overwrite",
+        "Comments": "Correctly uses replaceWhere option with Delta format to selectively overwrite only 2016 data: .option('replaceWhere', \"pickup_date >= '2016-01-01' AND pickup_date < '2017-01-01'\"). This is the proper Delta selective overwrite strategy."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Sum of all even numbers in list \u2014 no partial credit.",
+        "Comments": "The candidate's answer is a syntax error (`this_is_invalid =`) with no valid function definition. The answer was intentionally removed/broken. 0 points awarded (all-or-nothing)."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "One-liner: flatten nested list to single list.",
+        "Comments": "The candidate correctly used a list comprehension one-liner `[item for sublist in list_of_lists for item in sublist]` which produces the expected output [1, 2, 3, 4, 5]. Full marks awarded despite extraneous comment lines below the solution."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Group tuples by sum; return dictionary {sum: [tuples]}.",
+        "Comments": "No answer was provided for this question. The notebook does not contain a third question or solution. 0 points awarded."
+      }
+    ]
+  }
+}

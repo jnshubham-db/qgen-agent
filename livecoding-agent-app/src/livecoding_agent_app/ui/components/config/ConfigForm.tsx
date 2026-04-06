@@ -9,17 +9,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Select } from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { AgentConfig } from '@/components/workflow/types';
-
-interface DifficultyConfig {
-  level: 'easy' | 'medium' | 'hard';
-  points: number; // Kept for API compatibility, but calculated from level
-}
 
 // Points per difficulty level
 const DIFFICULTY_POINTS: Record<string, number> = {
@@ -27,6 +22,12 @@ const DIFFICULTY_POINTS: Record<string, number> = {
   medium: 30,
   hard: 40,
 };
+
+const DIFFICULTY_OPTIONS = [
+  { value: 'easy', label: 'Easy', color: 'text-green-600' },
+  { value: 'medium', label: 'Medium', color: 'text-yellow-600' },
+  { value: 'hard', label: 'Hard', color: 'text-red-600' },
+] as const;
 
 interface ConfigFormProps {
   initialConfig: AgentConfig;
@@ -235,14 +236,17 @@ export function ConfigForm({ initialConfig = DEFAULT_CONFIG, onSubmit, isGenerat
                 {config.sql_questions.difficulties.map((diff, idx) => (
                   <div key={idx} className="flex gap-2 items-center">
                     <span className="text-xs text-muted-foreground w-8">Q{idx + 1}</span>
-                    <Select
-                      value={diff.level}
-                      onChange={(e) => handleDifficultyChange('sql_questions', idx, e.target.value)}
-                      className="flex-1"
-                    >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
+                    <Select value={diff.level} onValueChange={(val) => handleDifficultyChange('sql_questions', idx, val)}>
+                      <SelectTrigger className="flex-1 h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DIFFICULTY_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            <span className={opt.color}>{opt.label}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
                     </Select>
                     <span className="text-sm font-medium text-primary w-16 text-right">
                       {DIFFICULTY_POINTS[diff.level]} pts
@@ -279,14 +283,17 @@ export function ConfigForm({ initialConfig = DEFAULT_CONFIG, onSubmit, isGenerat
                 {config.python_questions.difficulties.map((diff, idx) => (
                   <div key={idx} className="flex gap-2 items-center">
                     <span className="text-xs text-muted-foreground w-8">Q{idx + 1}</span>
-                    <Select
-                      value={diff.level}
-                      onChange={(e) => handleDifficultyChange('python_questions', idx, e.target.value)}
-                      className="flex-1"
-                    >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
+                    <Select value={diff.level} onValueChange={(val) => handleDifficultyChange('python_questions', idx, val)}>
+                      <SelectTrigger className="flex-1 h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DIFFICULTY_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            <span className={opt.color}>{opt.label}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
                     </Select>
                     <span className="text-sm font-medium text-primary w-16 text-right">
                       {DIFFICULTY_POINTS[diff.level]} pts
@@ -323,14 +330,17 @@ export function ConfigForm({ initialConfig = DEFAULT_CONFIG, onSubmit, isGenerat
                 {config.spark_questions.difficulties.map((diff, idx) => (
                   <div key={idx} className="flex gap-2 items-center">
                     <span className="text-xs text-muted-foreground w-8">Q{idx + 1}</span>
-                    <Select
-                      value={diff.level}
-                      onChange={(e) => handleDifficultyChange('spark_questions', idx, e.target.value)}
-                      className="flex-1"
-                    >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
+                    <Select value={diff.level} onValueChange={(val) => handleDifficultyChange('spark_questions', idx, val)}>
+                      <SelectTrigger className="flex-1 h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DIFFICULTY_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            <span className={opt.color}>{opt.label}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
                     </Select>
                     <span className="text-sm font-medium text-primary w-16 text-right">
                       {DIFFICULTY_POINTS[diff.level]} pts

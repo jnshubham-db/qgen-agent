@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Generator, Optional
+from typing import Any, Callable, Optional
 
 
 class EventType(str, Enum):
@@ -86,21 +86,6 @@ class AgentEvent:
             "metadata": self.metadata,
         }
     
-    def to_json(self) -> str:
-        """Convert event to JSON string."""
-        return json.dumps(self.to_dict())
-    
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "AgentEvent":
-        """Create event from dictionary."""
-        return cls(
-            event_type=EventType(data["event_type"]),
-            node_name=data.get("node_name"),
-            content=data.get("content"),
-            metadata=data.get("metadata", {}),
-            timestamp=data.get("timestamp", datetime.utcnow().isoformat()),
-            event_id=data.get("event_id", str(uuid.uuid4())),
-        )
 
 
 class EventEmitter:
@@ -121,14 +106,14 @@ class EventEmitter:
     
     def __init__(self):
         self._events: list[AgentEvent] = []
-        self._callbacks: list[callable] = []
+        self._callbacks: list[Callable] = []
     
     @property
     def events(self) -> list[AgentEvent]:
         """Get all emitted events."""
         return self._events.copy()
     
-    def add_callback(self, callback: callable) -> None:
+    def add_callback(self, callback: Callable) -> None:
         """Add a callback to be invoked when events are emitted."""
         self._callbacks.append(callback)
     
@@ -170,6 +155,7 @@ class EventEmitter:
         notebooks: list[str],
         workspace_folder_url: Optional[str] = None,
         sections_fixed: Optional[list[str]] = None,
+        **extra,
     ) -> AgentEvent:
         """Emit workflow end event.
         
@@ -178,6 +164,7 @@ class EventEmitter:
             notebooks: List of generated notebook filenames
             workspace_folder_url: URL to the workspace folder containing notebooks
             sections_fixed: List of section names that were fixed after initial failure
+            **extra: Additional metadata to include in the event
         """
         if success and sections_fixed:
             content = f"Workflow completed successfully (fixed: {', '.join(sections_fixed)})"
@@ -193,6 +180,7 @@ class EventEmitter:
             notebooks=notebooks,
             workspace_folder_url=workspace_folder_url,
             sections_fixed=sections_fixed or [],
+            **extra,
         )
     
     def emit_workflow_error(self, error: str) -> AgentEvent:
@@ -221,16 +209,23 @@ class EventEmitter:
             **metadata,
         )
     
-    def emit_node_error(self, node_name: str, error: str) -> AgentEvent:
-        """Emit node error event."""
-        return self.emit(
-            EventType.NODE_ERROR,
-            node_name=node_name,
-            content=f"Error in {node_name}: {error}",
-            error=error,
-        )
-    
     # LLM/DSPy events
+
+    def _resolve_llm_meta(
+        self,
+        node_name: Optional[str],
+        call_id: Optional[str],
+        signature: Optional[str] = None,
+        **extra,
+    ) -> tuple[str | None, dict]:
+        """Resolve common LLM event fields: effective node and metadata dict."""
+        effective_node = node_name if node_name is not None else get_current_node()
+        meta: dict = {"signature": signature}
+        if call_id:
+            meta["call_id"] = call_id
+        meta.update({k: v for k, v in extra.items() if v is not None})
+        return effective_node, meta
+
     def emit_llm_start(
         self,
         signature: str,
@@ -239,31 +234,21 @@ class EventEmitter:
         call_id: Optional[str] = None,
     ) -> AgentEvent:
         """Emit LLM call start event.
-        
+
         Args:
             signature: The DSPy signature name
             inputs: Input values for the LLM call
             node_name: Optional node name override. If not provided, uses current node context.
-            call_id: Unique identifier for this LLM call, shared across all related events
-                     (llm_start, llm_thinking, llm_response, llm_end for the same call).
-                     If not provided, a new UUID will be generated.
-        
+            call_id: Unique identifier for this LLM call. If not provided, one is generated.
+
         Returns:
             The emitted AgentEvent (check event.metadata["call_id"] to get the call_id)
         """
-        # Use provided node_name or fall back to current node context
-        effective_node = node_name if node_name is not None else get_current_node()
-        # Generate call_id if not provided
         effective_call_id = call_id if call_id is not None else str(uuid.uuid4())
-        return self.emit(
-            EventType.LLM_START,
-            node_name=effective_node,
-            content=f"Calling LLM with {signature}",
-            signature=signature,
-            inputs={k: str(v)[:200] for k, v in inputs.items()},  # Truncate for display
-            call_id=effective_call_id,
-        )
-    
+        effective_node, meta = self._resolve_llm_meta(node_name, effective_call_id, signature)
+        meta["inputs"] = {k: str(v)[:200] for k, v in inputs.items()}
+        return self.emit(EventType.LLM_START, node_name=effective_node, content=f"Calling LLM with {signature}", **meta)
+
     def emit_llm_thinking(
         self,
         reasoning: str,
@@ -271,25 +256,10 @@ class EventEmitter:
         node_name: Optional[str] = None,
         call_id: Optional[str] = None,
     ) -> AgentEvent:
-        """Emit LLM reasoning/thinking event.
-        
-        Args:
-            reasoning: The LLM's chain-of-thought reasoning
-            signature: Optional signature name
-            node_name: Optional node name override. If not provided, uses current node context.
-            call_id: Unique identifier linking this to the corresponding llm_start event.
-        """
-        effective_node = node_name if node_name is not None else get_current_node()
-        metadata = {"signature": signature}
-        if call_id:
-            metadata["call_id"] = call_id
-        return self.emit(
-            EventType.LLM_THINKING,
-            node_name=effective_node,
-            content=reasoning,
-            **metadata,
-        )
-    
+        """Emit LLM reasoning/thinking event."""
+        effective_node, meta = self._resolve_llm_meta(node_name, call_id, signature)
+        return self.emit(EventType.LLM_THINKING, node_name=effective_node, content=reasoning, **meta)
+
     def emit_llm_response(
         self,
         response: str,
@@ -297,25 +267,10 @@ class EventEmitter:
         node_name: Optional[str] = None,
         call_id: Optional[str] = None,
     ) -> AgentEvent:
-        """Emit LLM response event.
-        
-        Args:
-            response: The LLM's response content
-            signature: Optional signature name
-            node_name: Optional node name override. If not provided, uses current node context.
-            call_id: Unique identifier linking this to the corresponding llm_start event.
-        """
-        effective_node = node_name if node_name is not None else get_current_node()
-        metadata = {"signature": signature}
-        if call_id:
-            metadata["call_id"] = call_id
-        return self.emit(
-            EventType.LLM_RESPONSE,
-            node_name=effective_node,
-            content=response[:500] if response else "",  # Truncate for display
-            **metadata,
-        )
-    
+        """Emit LLM response event."""
+        effective_node, meta = self._resolve_llm_meta(node_name, call_id, signature)
+        return self.emit(EventType.LLM_RESPONSE, node_name=effective_node, content=response[:500] if response else "", **meta)
+
     def emit_llm_end(
         self,
         signature: str,
@@ -324,31 +279,10 @@ class EventEmitter:
         call_id: Optional[str] = None,
         error: Optional[str] = None,
     ) -> AgentEvent:
-        """Emit LLM call end event.
-        
-        Args:
-            signature: The DSPy signature name
-            duration_ms: Optional duration of the LLM call in milliseconds
-            node_name: Optional node name override. If not provided, uses current node context.
-            call_id: Unique identifier linking this to the corresponding llm_start event.
-            error: Optional error message if the LLM call failed.
-        """
-        effective_node = node_name if node_name is not None else get_current_node()
-        metadata = {"signature": signature}
-        if duration_ms is not None:
-            metadata["duration_ms"] = duration_ms
-        if call_id:
-            metadata["call_id"] = call_id
-        if error:
-            metadata["error"] = error
-        
+        """Emit LLM call end event."""
+        effective_node, meta = self._resolve_llm_meta(node_name, call_id, signature, duration_ms=duration_ms, error=error)
         content = "LLM call completed" if not error else f"LLM call failed: {error}"
-        return self.emit(
-            EventType.LLM_END,
-            node_name=effective_node,
-            content=content,
-            **metadata,
-        )
+        return self.emit(EventType.LLM_END, node_name=effective_node, content=content, **meta)
     
     # Tool/Job events
     def emit_tool_call(
@@ -692,12 +626,6 @@ def get_emitter() -> EventEmitter:
     return _global_emitter
 
 
-def set_emitter(emitter: EventEmitter) -> None:
-    """Set the global event emitter."""
-    global _global_emitter
-    _global_emitter = emitter
-
-
 def reset_emitter() -> EventEmitter:
     """Reset and return a new global event emitter."""
     global _global_emitter
@@ -727,26 +655,3 @@ def get_current_node() -> Optional[str]:
         The name of the current workflow node, or None if not set
     """
     return getattr(_node_context_local, 'current_node', None)
-
-
-class NodeContext:
-    """Context manager for tracking current node during execution.
-    
-    Usage:
-        with NodeContext("generate_sql"):
-            # All LLM events emitted here will include node_name="generate_sql"
-            result = generator(schema, difficulty)
-    """
-    
-    def __init__(self, node_name: str):
-        self.node_name = node_name
-        self._previous_node: Optional[str] = None
-    
-    def __enter__(self):
-        self._previous_node = get_current_node()
-        set_current_node(self.node_name)
-        return self
-    
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        set_current_node(self._previous_node)
-        return False

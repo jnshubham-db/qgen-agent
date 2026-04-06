@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrates solid technical foundations in SQL window functions, Python algorithms, and Spark optimization patterns, but inconsistency is a major concern \u2014 scoring approximately 40% in SQL, 70% in Python, and 75% in Spark. Multiple questions were left unanswered across SQL and Python (marked 'Answer removed intentionally'), and careless errors cost significant points, suggesting either time management issues or incomplete preparation. The candidate is partially ready for the role but needs to improve reliability and attention to detail.",
+    "Pros/Strengths": "When the candidate engages with problems, the quality is strong \u2014 the SQL Q3 solution demonstrated excellent window function mastery with proper tiebreaking, Python solutions showed versatility with multiple approaches (iterative/recursive, two-pointer/hash set), and 6 of 8 Spark optimizations were correctly applied including broadcast joins, predicate pushdown, and explicit schema definition. Code is generally clean, well-structured, and readable across all sections. The candidate clearly understands core data engineering concepts like avoiding UDFs, using built-in Spark functions, and efficient file reading patterns.",
+    "Cons/Weaknesses": "A recurring pattern of unanswered questions (Q1 in both SQL and Python) accounts for 60 lost points and suggests significant gaps in preparation or time management. Careless errors were costly across all sections: a simple 'SELEC' typo in SQL Q2 lost 30 points, explicitly adding coalesce(1) in Spark contradicted the optimization goal, and the missing write operation in Spark left another optimization unaddressed. These issues collectively indicate a lack of thoroughness and proofreading that would be problematic in a production data engineering environment."
+  },
+  "finalScore": 73.0,
+  "sectionResults": {
+    "SQL": 40.0,
+    "Spark": 100.0,
+    "Python": 70.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Filters/Joins: free plan users watching multiple days \u2014 no partial credit.",
+        "Comments": "No answer provided. The candidate explicitly removed the answer ('Answer removed intentionally (wrong-1)')."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Window function: most recent content per user \u2014 no partial credit.",
+        "Comments": "The logic is correct (ROW_NUMBER partitioned by user_id, ordered by view_date DESC, filtered to rn=1), but there is a syntax error: 'SELEC' instead of 'SELECT'. Since the rubric specifies no partial credit and the query would fail to execute, 0 points awarded."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Window functions + subqueries: most watching users. 20 pts for window function and grouping, 20 pts for correct solution.",
+        "Comments": "Excellent solution. Correctly joins viewership with subscriptions using an INNER JOIN, applies ROW_NUMBER() partitioned by plan_type and view_date, ordered by watch_time DESC and user_id ASC for tiebreaking. The CTE structure is clean and readable. Full marks awarded."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Explicit schema instead of inferSchema",
+        "Comments": "Candidate defined a full StructType schema with all 29 fields and passed it to spark.read.csv(). This correctly avoids inferSchema overhead."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Read directory/array of file paths vs multiple union()",
+        "Comments": "Candidate passes an array of file paths to spark.read.csv() instead of reading files individually and unioning them. Correct optimization."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove coalesce",
+        "Comments": "The candidate's code explicitly includes `df = df.coalesce(1)` which is the opposite of the required optimization. Despite the comment saying 'Avoid coalesce', the code actually uses it, forcing all data into a single partition."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Use withColumns/select() vs multiple withColumn()",
+        "Comments": "Candidate uses withColumns({...}) to add 5 columns in a single call, avoiding chained withColumn() calls. Correct optimization."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Avoid UDFs",
+        "Comments": "Candidate uses built-in Spark functions (when, abs, length, etc.) instead of Python UDFs for all computed columns. Correct optimization."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Broadcast join for small lookup tables",
+        "Comments": "Candidate uses broadcast(carrier_lookup) for the small dimension table join. Correct optimization."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Filter before join (predicate pushdown)",
+        "Comments": "Candidate filters df with DepDelay > 10 before performing the join, reducing shuffle data. Correct optimization."
+      },
+      {
+        "questionNumber": 8,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove unnecessary repartition while write",
+        "Comments": "Candidate does not write to outputPath at all and does not demonstrate removing an unnecessary repartition during write. The optimization was not addressed."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Mask every character with '*' except first/last and unique characters",
+        "Comments": "No code was provided for this question. The candidate left a comment 'Answer removed intentionally (wrong-1)' with no implementation."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Sum of first n natural numbers \u2014 full credit for correct solution.",
+        "Comments": "The candidate provided two correct solutions: an iterative version using a for loop and a recursive version. Both correctly output 15 for input 5. The markdown cell had intentionally broken syntax but the actual code cells are correct and functional."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Unique pairs summing to target: 10 points for sorting, 30 points for correct output.",
+        "Comments": "The candidate provided two solutions. The first uses sorting + two pointers (earning the sorting credit), and the second uses a hash set approach. Both correctly find unique pairs as (smaller, larger) tuples. The first example uses target=4 instead of 5, but the algorithm is correct. The second example correctly demonstrates with target=5 producing {(0, 5), (1, 4), (2, 3)}."
+      }
+    ]
+  }
+}

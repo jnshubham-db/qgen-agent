@@ -1,0 +1,62 @@
+{
+    "SQL": {
+      "1": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Average fare amount per pickup_zip (samples.nyctaxi.trips).",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Pickup date, trip distance, and per-day distance rank (rank or dense_rank allowed).",
+          "Partial_marking": []
+        }
+      },
+      "3": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Trips where distance > average distance for pickup day.",
+          "Partial_marking": [
+            { "points": null, "summary": "Partial credit if subquery is correct" }
+          ]
+        }
+      }
+    },
+    "Python": {
+      "1": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Sum of all even numbers in list — no partial credit.",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "One-liner: flatten nested list to single list.",
+          "Partial_marking": []
+        }
+      },
+      "3": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Group tuples by sum; return dictionary {sum: [tuples]}.",
+          "Partial_marking": [
+            { "points": 5, "summary": "Compute sum per tuple" },
+            { "points": 15, "summary": "Correct mapping sum → tuples" },
+            { "points": 15, "summary": "Correct output for negative and zero sums" }
+          ]
+        }
+      }
+    },
+    "Spark": {
+      "1": { "Points": 20, "Grading Criteria": { "Summary": "Filter pushdown on year using DataFrame API", "Partial_marking": [] } },
+      "2": { "Points": 20, "Grading Criteria": { "Summary": "Column pruning via explicit select", "Partial_marking": [] } },
+      "3": { "Points": 20, "Grading Criteria": { "Summary": "No collect()/toPandas()/Python loops; use DataFrames", "Partial_marking": [] } },
+      "4": { "Points": 20, "Grading Criteria": { "Summary": "DQ filtering w/o UDFs; use built-in expressions", "Partial_marking": [] } },
+      "5": { "Points": 20, "Grading Criteria": { "Summary": "Reasonable partitioning/repartitioning; avoid arbitrary large repartition", "Partial_marking": [] } },
+      "6": { "Points": 20, "Grading Criteria": { "Summary": "Strategy for selective partition overwrite", "Partial_marking": [] } }
+    }
+}

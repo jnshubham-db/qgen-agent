@@ -1,0 +1,112 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate demonstrated uneven technical abilities, scoring 0/100 in SQL, ~43% in Spark, and 70/100 in Python, with a recurring pattern of leaving questions unanswered across all sections. When solutions were provided, quality ranged from strong (Python fundamentals, Spark salting) to fundamentally flawed (Spark broadcast optimization, SQL syntax errors). The candidate is not ready for a role requiring well-rounded data engineering skills without significant improvement in SQL and Spark optimization concepts.",
+    "Pros/Strengths": "Strong Python fundamentals shown through correct divisibility logic and clean dictionary comprehension syntax. Spark salting implementation was well-executed, correctly identifying the skewed column, applying rand()-based salt factors, and using when/otherwise for selective application. These demonstrate solid understanding of data manipulation patterns when the candidate engages with the problem.",
+    "Cons/Weaknesses": "Multiple questions were left entirely unanswered across all three sections (2 of 3 SQL, 1 of 3 Python, plus missing Spark explanations), suggesting either time management issues or significant knowledge gaps. SQL skills are critically weak with no successful query produced, no window function knowledge demonstrated, and a syntax error in the only attempted query. Spark optimization understanding is lacking, as the candidate incorrectly applied broadcast to a large repartitioned DataFrame instead of the small reference table and provided no conceptual explanation of data skew."
+  },
+  "finalScore": 42.0,
+  "sectionResults": {
+    "SQL": 0.0,
+    "Spark": 50.01,
+    "Python": 70.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 20.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Teacher-students left join with NULLs for teachers without students \u2014 no partial marking.",
+        "Comments": "No SQL code provided. The answer section states 'Answer removed intentionally (wrong-1)'. 0 points awarded."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Totals and min/max/avg per teacher+subject; choose correct ORDER BY; NULLs when no students \u2014 no partial marking.",
+        "Comments": "The query has a syntax error ('SELEC' instead of 'SELECT') making it non-executable. Additionally, the ORDER BY clause uses 'total_students DESC, teacher_id ASC' which does not match the expected output (ordered by teacher_id ASC). Since the rubric is all-or-nothing and the query cannot run, 0 points."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Average mark per teacher; rank teachers by average \u2014 no partial marking.",
+        "Comments": "No SQL code provided. The answer section states 'Answer removed intentionally (wrong-3)'. 0 points awarded."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Remove additional broadcast during repartition",
+        "Comments": "The candidate wraps the repartitioned DataFrame in broadcast: `broadcast(filtered_df.repartition(10))`. This unnecessary broadcast was not removed; it was actually added by the candidate."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Add repartition separately; choose correct number",
+        "Comments": "While repartition(10) is present, it is not applied separately \u2014 it is entangled with the broadcast call. The repartition is not cleanly separated as required."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Broadcast correct dataframe",
+        "Comments": "The candidate broadcasts avg_age_df (a small aggregated DF) but fails to broadcast city_df, which is the small reference/population table that should be broadcast. The final join `result_df.join(city_df, on='city')` lacks broadcast."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Explain skew; when salting helps",
+        "Comments": "No explanation of data skew or when salting helps is provided anywhere in the notebook. The markdown for Question 2 asks for an explanation but the candidate did not provide one."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Identify correct salting column",
+        "Comments": "The candidate correctly identifies 'lcd' as the skewed column and specifically targets 'yellow' as the skewed value after analyzing the distribution with groupBy and count."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Use salt factor with rand() e.g., floor(rand() * salt_factor)",
+        "Comments": "Correctly implements `salt_factor = 2` and `floor(rand() * salt_factor)` to generate random salt values."
+      },
+      {
+        "questionNumber": 7,
+        "MaxPoints": 16.67,
+        "ObtainedPoints": 16.67,
+        "gradingCriteria": "Apply salting formula to right rows using when()",
+        "Comments": "Correctly uses `when(col('lcd').isin(skewed_values), concat_ws('_', col('lcd'), ...)).otherwise(col('lcd'))` to apply salting only to skewed rows."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 30.0,
+        "gradingCriteria": "Numbers divisible by 7 and not multiple of 5 in [2000, 3200] \u2014 comma-separated.",
+        "Comments": "Correct logic with range(2000, 3201), proper modulo checks. Output is comma-separated. The trailing comma and backspace character is a minor formatting quirk but the solution is functionally correct."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Correct factorial computation (20 pts) + lambda function usage (10 pts bonus).",
+        "Comments": "No working code was provided. The markdown cell contains 'Answer removed intentionally (wrong-3)' and an intentionally broken statement. No factorial computation or lambda function present."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Dictionary of squares 1..n via loops (15 pts) and via dict comprehension (25 pts).",
+        "Comments": "Part (a): Correct loop-based solution building dictionary with ans[i] = i * i. Part (b): Correct dictionary comprehension {i: i * i for i in range(1, n + 1)}. Both produce the expected output."
+      }
+    ]
+  }
+}

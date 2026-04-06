@@ -1,0 +1,105 @@
+{
+  "summary": {
+    "Overall feedback": "The candidate shows a stark contrast between exceptional Spark optimization skills (150/150) and significantly incomplete SQL (40/100) and Python (25/100) sections. In both SQL and Python, only 1 of 3 questions was answered, though the attempted solutions were correct and well-crafted. This uneven performance raises concerns about foundational programming and SQL skills required for the role.",
+    "Pros/Strengths": "Spark knowledge is outstanding, demonstrating mastery of UDF elimination, schema definition, deduplication, repartitioning, partitioned writes, and columnar formats with clean, well-commented code. When the candidate does attempt problems, the solutions are correct and show solid technical reasoning, as seen in the SQL cancellation rate query (GROUP BY, subqueries, ROUND) and Python list rotation (O(n) index arithmetic).",
+    "Cons/Weaknesses": "Four out of six SQL/Python questions were left completely unanswered, missing fundamental concepts including JOINs, window functions (ROW_NUMBER/RANK), dictionary comprehensions, and list filtering/sorting. This pattern of incompleteness across two sections suggests either severe time management issues or critical gaps in core programming and SQL fundamentals. The candidate cannot be considered role-ready without demonstrating proficiency in these basic skills."
+  },
+  "finalScore": 60.0,
+  "sectionResults": {
+    "SQL": 40.0,
+    "Spark": 100.0,
+    "Python": 25.0
+  },
+  "rubricResult": {
+    "SQL": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of filters and Joins to find denylisted users - no partial credit needed.",
+        "Comments": "No valid SQL query was provided. The cell contains only comments and invalid syntax."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 30.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Usage of window function(s) to find latest 2 bookings by user_id - no partial credit needed.",
+        "Comments": "No valid SQL query was provided. The cell contains only comments."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 40.0,
+        "ObtainedPoints": 40.0,
+        "gradingCriteria": "Usage of Grouping and subqueries/CTE to find rate of bookings cancelled with non denylisted records. Deduct 10 if more than 2 subqueries used.",
+        "Comments": "Correct solution. Uses GROUP BY booking_date, filters denylisted entities via 2 NOT IN subqueries, and calculates cancellation rate with ROUND to 2 decimal places. Exactly 2 subqueries used, so no deduction."
+      }
+    ],
+    "Spark": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove UDF; use built-in functions",
+        "Comments": "Candidate replaced Python UDF with built-in Spark SQL expressions using F.expr with substring, trim, and regexp_replace. This avoids Python serialization overhead."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Provide schema while reading CSV",
+        "Comments": "Candidate explicitly defines a StructType schema and passes it via .schema(counties_schema), avoiding inferSchema and reducing Spark jobs to 1 for CSV read."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Add dropDuplicates on state column in states_df",
+        "Comments": "Candidate applies dropDuplicates(['id']) on states_df and on the join result. While the column name differs from 'state', the deduplication logic is correctly applied to reduce data before/after the join."
+      },
+      {
+        "questionNumber": 4,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Remove/Fix repartition",
+        "Comments": "Candidate uses repartition with defaultParallelism and includes a try/except fallback. Shows understanding that repartition should be tuned to cluster parallelism rather than arbitrary values."
+      },
+      {
+        "questionNumber": 5,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Partition by state_shortcut",
+        "Comments": "Candidate correctly uses .partitionBy('state_shortcut') in the write operation for efficient data organization on disk."
+      },
+      {
+        "questionNumber": 6,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Write to Delta/Parquet format",
+        "Comments": "Candidate writes output in Parquet format using .parquet(finalPath), which is an efficient columnar storage format as required."
+      }
+    ],
+    "Python": [
+      {
+        "questionNumber": 1,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Dictionary: True if value > threshold, else False \u2014 minimal time complexity. All-or-nothing.",
+        "Comments": "The candidate initialized an empty dictionary but never populated it with the threshold comparison logic. The output is an empty dict {}, which is incorrect."
+      },
+      {
+        "questionNumber": 2,
+        "MaxPoints": 25.0,
+        "ObtainedPoints": 25.0,
+        "gradingCriteria": "Rotate list right by 2 positions.",
+        "Comments": "The second code cell ('Solution') contains a correct implementation that rotates the list left by 2 positions (which matches the expected output [6, 10, 20, 30, 5, 8, 1, 2]). The logic using index wrapping with offset=2 is correct and produces the expected result."
+      },
+      {
+        "questionNumber": 3,
+        "MaxPoints": 50.0,
+        "ObtainedPoints": 0.0,
+        "gradingCriteria": "Return a filtered and sorted list of 3-element sublists. Partial marking: Sort (30), Filter (10), Expected output (10), O(n^2) penalty (-10).",
+        "Comments": "No implementation was provided. The code only prints the original unmodified tasks list without any filtering or sorting. No partial credit can be awarded as neither filtering nor sorting was attempted."
+      }
+    ]
+  }
+}

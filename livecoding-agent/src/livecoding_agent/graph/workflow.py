@@ -190,100 +190,75 @@ def compile_workflow():
     return workflow.compile()
 
 
+def _section_output_from_state(final_state: dict, name: str) -> SectionOutput:
+    """Extract a SectionOutput from final workflow state by section name."""
+    section = final_state[name.lower()]
+    return SectionOutput(
+        section_name=name,
+        questions=section["questions"],
+        validation_passed=section["validation_passed"],
+        retry_count=section["retry_count"],
+        error_messages=[e for e in section["error_messages"] if e],
+    )
+
+
 def _build_output(
     final_state: dict,
     output_dir: str,
     output_dir_databricks: str = "",
 ) -> AgentOutput:
     """Build AgentOutput from final workflow state.
-    
-    Per CUJ: Writes notebooks to domain-specific folder with metadata CSV.
+
+    Writes notebooks to domain-specific folder with metadata CSV.
     Optionally uploads notebooks to Databricks workspace.
-    
-    Args:
-        final_state: Final state from the workflow
-        output_dir: Local directory to write notebooks
-        output_dir_databricks: Databricks workspace path to upload notebooks (optional)
-        
-    Returns:
-        AgentOutput with all generated content
     """
     from ..logger import log_info
-    
+
     default_schema = DatasetSchema(
-        tables=[TableSchema(
-            table_name="unknown",
-            columns=[],
-            row_count=0,
-            description="",
-        )],
-        relationships=[],
-        domain="unknown",
-        problem_statement="",
+        tables=[TableSchema(table_name="unknown", columns=[], row_count=0, description="")],
+        relationships=[], domain="unknown", problem_statement="",
     )
 
-    # Get schema and domain for folder organization
     schema = final_state["dataset_schema"] or default_schema
     domain = schema.domain or "default"
-    
-    # Get metadata CSV from state
     metadata_csv = final_state.get("metadata_csv", "")
+    rubric_json = final_state.get("rubric_json", "")
 
-    # Write notebooks to disk with domain folder and metadata CSV (CUJ requirement)
     exporter = NotebookExporter(output_dir=Path(output_dir))
     if final_state["notebooks"]:
-        exporter.write_notebooks(
-            final_state["notebooks"],
-            domain=domain,
-            metadata_csv=metadata_csv,
-        )
-        
-        # Upload to Databricks workspace if path is configured
+        exporter.write_notebooks(final_state["notebooks"], domain=domain, metadata_csv=metadata_csv, rubric_json=rubric_json)
+
         if output_dir_databricks:
             log_info(f"📤 Uploading notebooks to Databricks workspace: {output_dir_databricks}")
             try:
                 exporter.upload_to_databricks(
-                    notebooks=final_state["notebooks"],
-                    databricks_path=output_dir_databricks,
-                    domain=domain,
-                    metadata_csv=metadata_csv,
+                    notebooks=final_state["notebooks"], databricks_path=output_dir_databricks,
+                    domain=domain, metadata_csv=metadata_csv, rubric_json=rubric_json,
                 )
             except Exception as e:
                 log_info(f"⚠️ Failed to upload to Databricks: {e}")
 
-    def section_output(name: str) -> SectionOutput:
-        section = final_state[name.lower()]
-        return SectionOutput(
-            section_name=name,
-            questions=section["questions"],
-            validation_passed=section["validation_passed"],
-            retry_count=section["retry_count"],
-            error_messages=[e for e in section["error_messages"] if e],
-        )
+    outputs = {name: _section_output_from_state(final_state, name) for name in ("SQL", "Python", "Spark")}
 
-    # Calculate success based on section validation states
-    # This is more reliable than relying on the merged state.success field
+    # Success based on section validation is more reliable than merged state.success
     # because LangGraph's state merging with parallel branches can be complex
-    sql_output = section_output("SQL")
-    python_output = section_output("Python")
-    spark_output = section_output("Spark")
-    
-    # Success = all sections passed validation (including after retries)
-    all_passed = (
-        sql_output.validation_passed and
-        python_output.validation_passed and
-        spark_output.validation_passed
-    )
+    all_passed = all(o.validation_passed for o in outputs.values())
 
     return AgentOutput(
         dataset_schema=schema,
         dataset_notebook=final_state["dataset_notebook"] or (final_state["notebooks"][0] if final_state["notebooks"] else None),
-        sql_output=sql_output,
-        python_output=python_output,
-        spark_output=spark_output,
+        sql_output=outputs["SQL"],
+        python_output=outputs["Python"],
+        spark_output=outputs["Spark"],
         notebooks=final_state["notebooks"],
-        success=all_passed,  # Use calculated success instead of state["success"]
+        success=all_passed,
     )
+
+
+def _prepare_and_run(config: AgentConfig):
+    """Shared setup for sync/async agent runs: configure, create state, compile."""
+    configure_dspy()
+    return create_initial_state(config), compile_workflow()
 
 
 def run_agent(
@@ -293,49 +268,8 @@ def run_agent(
 ) -> AgentOutput:
     """Run the agent with the given configuration.
 
-    This is the main entry point for executing the agent workflow.
     SQL, Python, and Spark sections run in PARALLEL for faster execution.
-
-    Args:
-        config: Configuration for the agent
-        output_dir: Local directory to write notebooks
-        output_dir_databricks: Databricks workspace path to upload notebooks (optional)
-
-    Returns:
-        AgentOutput with all generated content
     """
-    configure_dspy()
-    initial_state = create_initial_state(config)
-    app = compile_workflow()
-    
-    # Run the workflow (MLflow tracing removed - use WebSocket streaming for observability)
+    initial_state, app = _prepare_and_run(config)
     final_state = app.invoke(initial_state)
-    
-    return _build_output(final_state, output_dir, output_dir_databricks)
-
-
-async def run_agent_async(
-    config: AgentConfig,
-    output_dir: str = "./output",
-    output_dir_databricks: str = "",
-) -> AgentOutput:
-    """Run the agent asynchronously.
-
-    SQL, Python, and Spark sections run in PARALLEL for faster execution.
-
-    Args:
-        config: Configuration for the agent
-        output_dir: Local directory to write notebooks
-        output_dir_databricks: Databricks workspace path to upload notebooks (optional)
-
-    Returns:
-        AgentOutput with all generated content
-    """
-    configure_dspy()
-    initial_state = create_initial_state(config)
-    app = compile_workflow()
-    
-    # Run the workflow (MLflow tracing removed - use WebSocket streaming for observability)
-    final_state = await app.ainvoke(initial_state)
-    
     return _build_output(final_state, output_dir, output_dir_databricks)

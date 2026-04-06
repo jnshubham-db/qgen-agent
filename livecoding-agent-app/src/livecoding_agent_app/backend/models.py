@@ -40,6 +40,7 @@ class ExecutionStatus(str, Enum):
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 
 class DifficultyLevel(str, Enum):

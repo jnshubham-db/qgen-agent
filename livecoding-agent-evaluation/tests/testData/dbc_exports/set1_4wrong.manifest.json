@@ -1,0 +1,54 @@
+{
+  "set": 1,
+  "variant": "4wrong",
+  "dbc_file": "set1_4wrong.dbc",
+  "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/4wrong",
+  "total_issues": 16,
+  "issue_types": [
+    "broken_logic_or_syntax",
+    "removed_answer"
+  ],
+  "affected_questions": [
+    "1",
+    "2",
+    "3"
+  ],
+  "files": [
+    {
+      "file": "01 SQL.py",
+      "issue_count": 5,
+      "issue_types": [
+        "removed_answer",
+        "broken_logic_or_syntax"
+      ],
+      "affected_questions": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "file": "02 Python.py",
+      "issue_count": 6,
+      "issue_types": [
+        "removed_answer",
+        "broken_logic_or_syntax"
+      ],
+      "affected_questions": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "file": "03 Optimization.py",
+      "issue_count": 5,
+      "issue_types": [
+        "removed_answer",
+        "broken_logic_or_syntax"
+      ],
+      "affected_questions": [
+        "none"
+      ]
+    }
+  ]
+}

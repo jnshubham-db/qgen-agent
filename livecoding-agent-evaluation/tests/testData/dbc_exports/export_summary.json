@@ -1,0 +1,242 @@
+[
+  {
+    "set": 1,
+    "variant": "fullcorrect",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/fullcorrect",
+    "dbc_file": "testData/dbc_exports/set1_fullcorrect.dbc",
+    "manifest_file": "testData/dbc_exports/set1_fullcorrect.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 1,
+    "variant": "1wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/1wrong",
+    "dbc_file": "testData/dbc_exports/set1_1wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set1_1wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 1,
+    "variant": "2wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/2wrong",
+    "dbc_file": "testData/dbc_exports/set1_2wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set1_2wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 1,
+    "variant": "3wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/3wrong",
+    "dbc_file": "testData/dbc_exports/set1_3wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set1_3wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 1,
+    "variant": "4wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/4wrong",
+    "dbc_file": "testData/dbc_exports/set1_4wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set1_4wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 1,
+    "variant": "5wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 1/5wrong",
+    "dbc_file": "testData/dbc_exports/set1_5wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set1_5wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 2,
+    "variant": "fullcorrect",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 2/fullcorrect",
+    "dbc_file": "testData/dbc_exports/set2_fullcorrect.dbc",
+    "manifest_file": "testData/dbc_exports/set2_fullcorrect.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 2,
+    "variant": "1wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 2/1wrong",
+    "dbc_file": "testData/dbc_exports/set2_1wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set2_1wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 2,
+    "variant": "2wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 2/2wrong",
+    "dbc_file": "testData/dbc_exports/set2_2wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set2_2wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 2,
+    "variant": "3wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 2/3wrong",
+    "dbc_file": "testData/dbc_exports/set2_3wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set2_3wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 2,
+    "variant": "4wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 2/4wrong",
+    "dbc_file": "testData/dbc_exports/set2_4wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set2_4wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 2,
+    "variant": "5wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 2/5wrong",
+    "dbc_file": "testData/dbc_exports/set2_5wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set2_5wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 3,
+    "variant": "fullcorrect",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 3/fullcorrect",
+    "dbc_file": "testData/dbc_exports/set3_fullcorrect.dbc",
+    "manifest_file": "testData/dbc_exports/set3_fullcorrect.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 3,
+    "variant": "1wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 3/1wrong",
+    "dbc_file": "testData/dbc_exports/set3_1wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set3_1wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 3,
+    "variant": "2wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 3/2wrong",
+    "dbc_file": "testData/dbc_exports/set3_2wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set3_2wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 3,
+    "variant": "3wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 3/3wrong",
+    "dbc_file": "testData/dbc_exports/set3_3wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set3_3wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 3,
+    "variant": "4wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 3/4wrong",
+    "dbc_file": "testData/dbc_exports/set3_4wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set3_4wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 3,
+    "variant": "5wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 3/5wrong",
+    "dbc_file": "testData/dbc_exports/set3_5wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set3_5wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 4,
+    "variant": "fullcorrect",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 4/fullcorrect",
+    "dbc_file": "testData/dbc_exports/set4_fullcorrect.dbc",
+    "manifest_file": "testData/dbc_exports/set4_fullcorrect.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 4,
+    "variant": "1wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 4/1wrong",
+    "dbc_file": "testData/dbc_exports/set4_1wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set4_1wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 4,
+    "variant": "2wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 4/2wrong",
+    "dbc_file": "testData/dbc_exports/set4_2wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set4_2wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 4,
+    "variant": "3wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 4/3wrong",
+    "dbc_file": "testData/dbc_exports/set4_3wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set4_3wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 4,
+    "variant": "4wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 4/4wrong",
+    "dbc_file": "testData/dbc_exports/set4_4wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set4_4wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 4,
+    "variant": "5wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 4/5wrong",
+    "dbc_file": "testData/dbc_exports/set4_5wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set4_5wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 5,
+    "variant": "fullcorrect",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 5/fullcorrect",
+    "dbc_file": "testData/dbc_exports/set5_fullcorrect.dbc",
+    "manifest_file": "testData/dbc_exports/set5_fullcorrect.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 5,
+    "variant": "1wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 5/1wrong",
+    "dbc_file": "testData/dbc_exports/set5_1wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set5_1wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 5,
+    "variant": "2wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 5/2wrong",
+    "dbc_file": "testData/dbc_exports/set5_2wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set5_2wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 5,
+    "variant": "3wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 5/3wrong",
+    "dbc_file": "testData/dbc_exports/set5_3wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set5_3wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 5,
+    "variant": "4wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 5/4wrong",
+    "dbc_file": "testData/dbc_exports/set5_4wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set5_4wrong.manifest.json",
+    "status": "ok"
+  },
+  {
+    "set": 5,
+    "variant": "5wrong",
+    "workspace_path": "/Workspace/Users/shubham.j@databricks.com/.bundle/lca-test-data/dev/files/testData/Set 5/5wrong",
+    "dbc_file": "testData/dbc_exports/set5_5wrong.dbc",
+    "manifest_file": "testData/dbc_exports/set5_5wrong.manifest.json",
+    "status": "ok"
+  }
+]

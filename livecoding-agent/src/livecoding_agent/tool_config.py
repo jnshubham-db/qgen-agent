@@ -13,14 +13,13 @@ import base64
 import json
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.catalog import VolumeType
 from databricks.sdk.service.jobs import JobSettings
 from databricks.sdk.service.workspace import ImportFormat, Language
 from pydantic import BaseModel, Field
-from typing import Callable
 
 from .config import get_workspace_client
 from .logger import log_debug, log_info, log_warning
@@ -268,23 +267,6 @@ print("SUCCESS")
 '''
 
 
-def setup_workspace_folder(client: WorkspaceClient, folder_path: str) -> None:
-    """Create the workspace folder if it doesn't exist.
-    
-    Args:
-        client: WorkspaceClient instance
-        folder_path: Path to create
-    """
-    try:
-        client.workspace.mkdirs(folder_path)
-        log_info(f"✅ Created workspace folder: {folder_path}")
-    except Exception as e:
-        if "already exists" in str(e).lower():
-            log_info(f"📁 Workspace folder already exists: {folder_path}")
-        else:
-            raise
-
-
 def upload_notebook(
     client: WorkspaceClient,
     folder_path: str,
@@ -525,8 +507,11 @@ def setup_workspace_paths(
     """Set up Databricks Workspace folder structure.
     
     Creates:
-    - {workspace_base_path}/code/       - For generated notebooks
-    - {workspace_base_path}/validation/ - For validation notebooks
+    - {workspace_base_path}/code/              - For generated notebooks
+    - {workspace_base_path}/validation/        - For validation notebooks
+    - {workspace_base_path}/eval/results/      - For evaluation results
+    - {workspace_base_path}/eval/imported_dbc/ - For imported DBC archives
+    - {workspace_base_path}/eval/rubric_sets/  - For rubric set JSON files
     
     Args:
         client: WorkspaceClient instance
@@ -545,12 +530,18 @@ def setup_workspace_paths(
         "base": base,
         "code": f"{base}/code",
         "validation": f"{base}/validation",
+        "eval_results": f"{base}/eval/results",
+        "eval_imported_dbc": f"{base}/eval/imported_dbc",
+        "eval_rubric_sets": f"{base}/eval/rubric_sets",
     }
     
     # Map folder names to resource IDs
     folder_resource_map = {
         "code": "folder_code",
         "validation": "folder_validation",
+        "eval_results": "folder_eval_results",
+        "eval_imported_dbc": "folder_eval_imported_dbc",
+        "eval_rubric_sets": "folder_eval_rubric_sets",
     }
     
     for name, path in paths.items():
@@ -634,60 +625,6 @@ def create_config_from_paths(
     )
 
 
-def configure_workspace(save_config: bool = True) -> tuple[dict[str, int], ToolsConfiguration]:
-    """Set up the workspace with validation folders, notebooks, jobs, and Unity Catalog.
-    
-    Uses default catalog/schema/volume names.
-    
-    Args:
-        save_config: Whether to save tool_config.json (default True)
-    
-    Returns:
-        Tuple of (job_ids dict, configuration used)
-    """
-    return configure_workspace_with_options(save_config=save_config)
-
-
-# =============================================================================
-# Convenience Functions for Path Access
-# =============================================================================
-
-def get_dataset_path() -> str:
-    """Get the configured dataset output path.
-    
-    Returns:
-        Path where datasets should be saved
-    """
-    return load_tool_config().dataset_output_path
-
-
-def get_history_path() -> str:
-    """Get the configured history path.
-    
-    Returns:
-        Path where execution history should be saved
-    """
-    return load_tool_config().history_path
-
-
-def get_output_path() -> str:
-    """Get the configured output path for generated notebooks.
-    
-    Returns:
-        Workspace path where notebooks should be uploaded
-    """
-    return load_tool_config().output_path
-
-
-def get_validation_path() -> str:
-    """Get the configured validation notebooks path.
-    
-    Returns:
-        Workspace path where validation notebooks are stored
-    """
-    return load_tool_config().validation_path
-
-
 def configure_workspace_with_options(
     catalog: str = DEFAULT_CATALOG,
     schema: str = DEFAULT_SCHEMA,
@@ -702,8 +639,11 @@ def configure_workspace_with_options(
     Creates:
     1. Unity Catalog: catalog, schema, and volume for datasets/history
     2. Workspace folder structure:
-       - {workspace_base_path}/code/       - For generated notebooks
-       - {workspace_base_path}/validation/ - For validation notebooks
+       - {workspace_base_path}/code/              - For generated notebooks
+       - {workspace_base_path}/validation/        - For validation notebooks
+       - {workspace_base_path}/eval/results/      - For evaluation results
+       - {workspace_base_path}/eval/imported_dbc/ - For imported DBC archives
+       - {workspace_base_path}/eval/rubric_sets/  - For rubric set JSON files
     3. Sample validation notebooks for each tool
     4. Databricks jobs that reference these notebooks
     5. Optionally saves tool_config.json with configured paths

@@ -1,1 +1,4 @@
-command: ["uvicorn", "livecoding_agent.backend.app:app", "--workers", "2"]
+command: ["uvicorn", "livecoding_agent_app.backend.app:app"]
+env:
+  - name: DATABRICKS_LLM_ENDPOINT
+    value: 'databricks/databricks-claude-opus-4-5'

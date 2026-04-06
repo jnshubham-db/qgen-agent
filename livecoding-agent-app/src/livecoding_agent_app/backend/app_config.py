@@ -3,14 +3,20 @@
 This module provides configuration management without database dependencies.
 Configuration is read from config.json at the project root.
 
-Path Structure:
+Path Structure (Q-gen Agent):
 - workspace_base_path: Base path in Databricks Workspace for all workspace artifacts
   - {workspace_base_path}/code/       -> Generated notebooks
   - {workspace_base_path}/validation/ -> Validation notebooks (used by tool_config.json)
-  
 - volume_base_path: Base path in Unity Catalog Volumes for data storage
   - {volume_base_path}/datasets/ -> Dataset CSV files
   - {volume_base_path}/history/  -> Execution history JSON files
+
+Path Structure (Eval Agent):
+- eval.workspace_base_path: Workspace path for evaluation artifacts
+  - {eval.workspace_base_path}/rubric_sets/ -> Rubric set JSON files
+- eval.volume_base_path: Volume path for evaluation data
+  - {eval.volume_base_path}/history/ -> Evaluation execution history
+  - {eval.volume_base_path}/results/ -> Evaluation results/outputs
 """
 
 import json
@@ -28,7 +34,45 @@ class AgentConfig(BaseModel):
     reads these from environment variables via livecoding_agent.config.Settings.
     Only debug_mode is actually used by the app.
     """
-    debug_mode: bool = False  # When enabled, saves raw streaming logs to JSON file
+    debug_mode: bool = False
+
+
+class EvalConfig(BaseModel):
+    """Evaluation agent configuration with its own path structure."""
+    workspace_base_path: str = Field(
+        default="/Workspace/app/QgenAgent/eval",
+        description="Workspace path for evaluation artifacts (rubric sets, DBC expansion)"
+    )
+    volume_base_path: str = Field(
+        default="/Volumes/livecoding_agent/livecoding_agent/qgen_data/eval",
+        description="Volume path for evaluation history"
+    )
+    max_judge_retries: int = Field(
+        default=3, ge=1, le=10,
+        description="Maximum judge re-evaluation attempts per section"
+    )
+    debug_mode: bool = False
+
+    @computed_field
+    @property
+    def rubric_sets_path(self) -> str:
+        return f"{self.workspace_base_path.rstrip('/')}/rubric_sets"
+
+    @computed_field
+    @property
+    def dest_dir(self) -> str:
+        """Workspace path where uploaded DBC archives are expanded."""
+        return f"{self.workspace_base_path.rstrip('/')}/imported_dbc"
+
+    @computed_field
+    @property
+    def history_path(self) -> str:
+        return f"{self.volume_base_path.rstrip('/')}/history"
+
+    @computed_field
+    @property
+    def results_path(self) -> str:
+        return f"{self.workspace_base_path.rstrip('/')}/results"
 
 
 class AppConfig(BaseModel):
@@ -38,7 +82,6 @@ class AppConfig(BaseModel):
     - workspace_base_path: For Databricks Workspace artifacts (notebooks)
     - volume_base_path: For Unity Catalog Volume data (datasets, history)
     """
-    # Base paths - all other paths are derived from these
     workspace_base_path: str = Field(
         default="/Workspace/app/QgenAgent",
         description="Base path in Databricks Workspace for notebooks and artifacts"
@@ -47,33 +90,27 @@ class AppConfig(BaseModel):
         default="/Volumes/livecoding_agent/livecoding_agent/qgen_data",
         description="Base path in Unity Catalog Volumes for datasets and history"
     )
-    
-    # Agent settings (only debug_mode is used)
     agent: dict = Field(default_factory=lambda: AgentConfig().model_dump())
-    
-    # Derived paths (computed from base paths)
+    eval: EvalConfig = Field(default_factory=EvalConfig)
+
     @computed_field
     @property
     def output_dir(self) -> str:
-        """Workspace path for generated notebooks."""
         return f"{self.workspace_base_path.rstrip('/')}/code"
-    
+
     @computed_field
     @property
     def validation_path(self) -> str:
-        """Workspace path for validation notebooks."""
         return f"{self.workspace_base_path.rstrip('/')}/validation"
-    
+
     @computed_field
     @property
     def dataset_path(self) -> str:
-        """Volume path for dataset CSV files."""
         return f"{self.volume_base_path.rstrip('/')}/datasets"
-    
+
     @computed_field
     @property
     def history_path(self) -> str:
-        """Volume path for execution history JSON files."""
         return f"{self.volume_base_path.rstrip('/')}/history"
 
 
@@ -214,11 +251,16 @@ def save_config(config: AppConfig) -> None:
     """
     config_path = find_config_file()
     
-    # Only save the base fields, not computed properties
     save_data = {
         "workspace_base_path": config.workspace_base_path,
         "volume_base_path": config.volume_base_path,
         "agent": config.agent,
+        "eval": {
+            "workspace_base_path": config.eval.workspace_base_path,
+            "volume_base_path": config.eval.volume_base_path,
+            "max_judge_retries": config.eval.max_judge_retries,
+            "debug_mode": config.eval.debug_mode,
+        },
     }
     
     with open(config_path, "w") as f:

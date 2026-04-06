@@ -15,14 +15,49 @@ import uuid
 from datetime import datetime
 from multiprocessing import Process, Queue as MPQueue
 from pathlib import Path
-from queue import Empty, Queue
-from typing import AsyncGenerator, Optional
+from queue import Empty
+from typing import Optional
 import threading
 
 from fastapi import WebSocket
 
 from .history_service import create_execution, get_execution, update_execution
 from .models import AgentConfigIn
+
+
+def _resolve_workspace_host() -> str:
+    """Resolve the Databricks workspace host URL.
+
+    Tries (in order):
+    1. DATABRICKS_HOST environment variable
+    2. WorkspaceClient().config.host
+    """
+    host = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
+    if host:
+        return host
+    try:
+        from .dependencies import get_workspace_client
+        ws = get_workspace_client()
+        host = (ws.config.host or "").rstrip("/")
+        if host:
+            return host
+    except Exception:
+        pass
+    return ""
+
+
+def _build_workspace_folder_url(workspace_path: str) -> str:
+    """Build a full Databricks workspace URL from a workspace path.
+
+    Returns the full URL (https://host/#workspace/path) or the raw path
+    if the host cannot be resolved.
+    """
+    if not workspace_path:
+        return ""
+    host = _resolve_workspace_host()
+    if host:
+        return f"{host}/#workspace{workspace_path}"
+    return workspace_path
 
 
 # =============================================================================
@@ -134,21 +169,15 @@ def cancel_execution(execution_id: str) -> bool:
             return False
         
         process, cancel_event, mp_queue, _ = _running_processes[execution_id]
-        
-        # Set the cancel flag
         cancel_event.set()
-        
-        # Terminate the process
+
         if process.is_alive():
             process.terminate()
             process.join(timeout=5)
-            
-            # Force kill if still alive
             if process.is_alive():
                 process.kill()
                 process.join(timeout=2)
-        
-        # Remove from registry
+
         del _running_processes[execution_id]
         
         return True
@@ -164,38 +193,6 @@ def get_running_execution_id() -> Optional[str]:
 
 
 # =============================================================================
-# Event Types (matching livecoding-agent streaming.py)
-# =============================================================================
-
-
-EVENT_TYPES = {
-    "workflow_start": "workflow_start",
-    "workflow_end": "workflow_end",
-    "workflow_error": "workflow_error",
-    "node_start": "node_start",
-    "node_end": "node_end",
-    "node_error": "node_error",
-    "llm_start": "llm_start",
-    "llm_thinking": "llm_thinking",
-    "llm_response": "llm_response",
-    "llm_end": "llm_end",
-    "tool_call": "tool_call",
-    "tool_running": "tool_running",
-    "tool_result": "tool_result",
-    "tool_error": "tool_error",
-    "question_generated": "question_generated",
-    "validation_start": "validation_start",
-    "validation_result": "validation_result",
-    "fix_start": "fix_start",
-    "fix_applied": "fix_applied",
-    "fix_failed": "fix_failed",
-    "notebook_generated": "notebook_generated",
-    "section_complete": "section_complete",
-    "progress": "progress",
-    "status": "status",
-}
-
-# =============================================================================
 # Node Status Computation from Events
 # =============================================================================
 
@@ -204,6 +201,7 @@ EVENT_TYPES = {
 NODE_NAME_TO_ID = {
     "generate_dataset": "gen_dataset",
     "validate_dataset": "val_dataset",
+    "dataset_validation": "val_dataset",
     "check_dataset": "check_dataset",
     "fix_dataset": "fix_dataset",
     "run_sql_branch": "gen_sql",
@@ -213,8 +211,11 @@ NODE_NAME_TO_ID = {
     "generate_python": "gen_py",
     "generate_spark": "gen_spark",
     "validate_sql": "val_sql",
+    "sql_validation": "val_sql",
     "validate_python": "val_py",
+    "python_validation": "val_py",
     "validate_spark": "val_spark",
+    "spark_validation": "val_spark",
     "check_sql": "check_sql",
     "check_python": "check_py",
     "check_spark": "check_spark",
@@ -241,7 +242,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "dataset" in lower:
         if "generate" in lower:
             return "gen_dataset"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_dataset"
         elif "check" in lower:
             return "check_dataset"
@@ -251,7 +252,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "sql" in lower:
         if "generate" in lower or "run" in lower:
             return "gen_sql"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_sql"
         elif "check" in lower:
             return "check_sql"
@@ -261,7 +262,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "python" in lower:
         if "generate" in lower or "run" in lower:
             return "gen_py"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_py"
         elif "check" in lower:
             return "check_py"
@@ -271,7 +272,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "spark" in lower:
         if "generate" in lower or "run" in lower:
             return "gen_spark"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_spark"
         elif "check" in lower:
             return "check_spark"
@@ -333,11 +334,7 @@ def compute_node_data_from_events(events: list[dict]) -> tuple[dict[str, str], d
             # Also update related branch nodes
             if node_id == "val_dataset":
                 node_statuses["check_dataset"] = "running"
-            elif node_id == "gen_sql":
-                node_statuses["fork"] = "success"
-            elif node_id == "gen_py":
-                node_statuses["fork"] = "success"
-            elif node_id == "gen_spark":
+            elif node_id in ("gen_sql", "gen_py", "gen_spark"):
                 node_statuses["fork"] = "success"
         
         elif event_type == "node_end" and node_id:
@@ -432,21 +429,10 @@ def compute_node_data_from_events(events: list[dict]) -> tuple[dict[str, str], d
 
 
 class EventQueue:
-    """Wrapper for multiprocessing queue for streaming events."""
+    """Wrapper for multiprocessing queue for async event retrieval."""
 
     def __init__(self, mp_queue: MPQueue):
         self._queue = mp_queue
-        self._closed = False
-
-    def put(self, event: dict) -> None:
-        """Add an event to the queue."""
-        if not self._closed:
-            self._queue.put(event)
-
-    def close(self) -> None:
-        """Signal that no more events will be added."""
-        self._closed = True
-        self._queue.put(None)
 
     async def get_async(self, timeout: float = 0.1) -> Optional[dict]:
         """Get an event from the queue asynchronously."""
@@ -458,10 +444,6 @@ class EventQueue:
                 return self._queue.get_nowait()
             except Empty:
                 return None
-
-    @property
-    def is_closed(self) -> bool:
-        return self._closed
 
 
 # =============================================================================
@@ -487,29 +469,20 @@ def run_agent_process(
         from livecoding_agent.models import AgentConfig
         from livecoding_agent.streaming import reset_emitter
 
-        # IMPORTANT: Set up emitter FIRST so all events are captured
         emitter = reset_emitter()
 
         def emit_to_queue(event):
-            # Convert to dict and truncate large fields to avoid protocol issues
             event_dict = event.to_dict()
-            
-            # Truncate content if too large (>50KB can cause issues with proxies)
             MAX_CONTENT_SIZE = 50000
             if event_dict.get("content") and len(str(event_dict["content"])) > MAX_CONTENT_SIZE:
                 event_dict["content"] = str(event_dict["content"])[:MAX_CONTENT_SIZE] + "... [truncated]"
-            
-            # Truncate large metadata fields
             if event_dict.get("metadata"):
                 for key, value in list(event_dict["metadata"].items()):
                     if isinstance(value, str) and len(value) > MAX_CONTENT_SIZE:
                         event_dict["metadata"][key] = value[:MAX_CONTENT_SIZE] + "... [truncated]"
-            
             mp_queue.put(event_dict)
 
         emitter.add_callback(emit_to_queue)
-        
-        # Configure DSPy (after emitter is ready)
         configure_dspy()
         llm_endpoint = get_configured_llm_endpoint()
 
@@ -538,8 +511,10 @@ def run_agent_process(
         # upload_to_databricks with workspace_path and workspace_url.
         # We only need to emit workflow_end here.
 
-        # Build workspace folder URL for the workflow_end event
+        # Build workspace folder URL and rubric URL for the workflow_end event
         workspace_folder_url = None
+        rubric_url = None
+        rubric_filename = None
         if output_dir_databricks:
             try:
                 ws_client = get_workspace_client()
@@ -547,6 +522,9 @@ def run_agent_process(
                 domain = result.dataset_schema.domain if result.dataset_schema else "default"
                 workspace_path = f"{output_dir_databricks.rstrip('/')}/{domain}"
                 workspace_folder_url = f"{host}/#workspace{workspace_path}" if host else None
+                rubric_filename = f"{domain}_rubric.json"
+                rubric_ws_path = f"{workspace_path}/{rubric_filename}"
+                rubric_url = f"{host}/#workspace{rubric_ws_path}" if host else None
             except Exception:
                 pass
 
@@ -565,6 +543,9 @@ def run_agent_process(
             [nb.filename for nb in result.notebooks],
             workspace_folder_url=workspace_folder_url,
             sections_fixed=sections_fixed if sections_fixed else None,
+            interviewer_email=config.get("interviewer_email", ""),
+            rubric_url=rubric_url,
+            rubric_filename=rubric_filename,
         )
 
     except ImportError as e:
@@ -600,6 +581,7 @@ def run_agent_process(
 async def generate_with_websocket(
     websocket: WebSocket,
     config: AgentConfigIn,
+    interviewer_email: str = "",
 ) -> None:
     """Generate notebooks with WebSocket streaming (JSON-based history).
 
@@ -610,17 +592,14 @@ async def generate_with_websocket(
     dspy's thread-local settings issues.
     """
     config_dict = config.model_dump()
+    config_dict["interviewer_email"] = interviewer_email
     
-    # Override paths from app_config to ensure consistency
     from .app_config import get_app_config
     app_config = get_app_config()
-    
-    # Override dataset.output_path from app_config (derived from volume_base_path)
+
     if "dataset" in config_dict:
         config_dict["dataset"]["output_path"] = app_config.dataset_path
-        
-        # Transform UI field names to agent field names
-        # Map description -> dataset_description (UI uses 'description', agent uses 'dataset_description')
+        # UI uses 'description', agent uses 'dataset_description'
         dataset = config_dict["dataset"]
         if "description" in dataset and "dataset_description" not in dataset:
             dataset["dataset_description"] = dataset.pop("description")
@@ -630,20 +609,15 @@ async def generate_with_websocket(
 
     update_execution(execution_id, status="RUNNING")
 
-    # Use the computed output_dir from app_config (derived from workspace_base_path)
     output_dir_databricks = app_config.output_dir
 
-    # Use multiprocessing queue for inter-process communication
     mp_queue: MPQueue = MPQueue()
     event_queue = EventQueue(mp_queue)
     all_events: list[dict] = []
     notebooks: list[dict] = []
     start_time = datetime.utcnow()
-    
-    # Create cancel event for this execution
     cancel_event = threading.Event()
 
-    # Run agent in a separate process to avoid dspy thread-local issues
     agent_process = Process(
         target=run_agent_process,
         args=(
@@ -656,8 +630,6 @@ async def generate_with_websocket(
         daemon=True,
     )
     agent_process.start()
-    
-    # Register process for cancellation and resume
     register_process(execution_id, agent_process, cancel_event, mp_queue, config_dict)
 
     success = False
@@ -665,10 +637,11 @@ async def generate_with_websocket(
     process_alive = True
     was_cancelled = False
     received_workflow_end = False
-    
-    # Keep-alive heartbeat settings to prevent connection timeouts
-    # Databricks Apps / Azure load balancers may close idle connections
-    # Using 5 seconds to be more aggressive against QUIC protocol timeouts
+    workspace_folder_url_from_event: str | None = None
+    rubric_url_from_event: str | None = None
+    rubric_filename_from_event: str | None = None
+
+    # 5s heartbeat to prevent QUIC/load-balancer idle timeouts
     HEARTBEAT_INTERVAL_SECONDS = 5
     last_heartbeat = datetime.utcnow()
     heartbeat_count = 0
@@ -773,11 +746,18 @@ async def generate_with_websocket(
                 })
 
             if event.get("event_type") == "workflow_end":
-                success = event.get("metadata", {}).get("success", False)
+                end_meta = event.get("metadata", {})
+                success = end_meta.get("success", False)
                 received_workflow_end = True
+                if end_meta.get("workspace_folder_url"):
+                    workspace_folder_url_from_event = end_meta["workspace_folder_url"]
+                if end_meta.get("rubric_url"):
+                    rubric_url_from_event = end_meta["rubric_url"]
+                if end_meta.get("rubric_filename"):
+                    rubric_filename_from_event = end_meta["rubric_filename"]
             elif event.get("event_type") == "workflow_error":
                 error_message = event.get("content", "Unknown error")
-                received_workflow_end = True  # Consider workflow_error as end signal too
+                received_workflow_end = True
 
             try:
                 await websocket.send_json({"type": "event", "data": event})
@@ -794,24 +774,17 @@ async def generate_with_websocket(
     finally:
         end_time = datetime.utcnow()
         duration = int((end_time - start_time).total_seconds())
-        
-        # Unregister from process registry
         unregister_process(execution_id)
 
-        # Ensure process is terminated
         if agent_process.is_alive():
             agent_process.terminate()
             agent_process.join(timeout=5)
-            
-            # Force kill if still alive
             if agent_process.is_alive():
                 agent_process.kill()
                 agent_process.join(timeout=2)
 
-        # Compute node statuses and per-node logs from events
         node_statuses, node_logs = compute_node_data_from_events(all_events)
-        
-        # Determine final status
+
         if was_cancelled:
             final_status = "CANCELLED"
         elif success:
@@ -819,8 +792,6 @@ async def generate_with_websocket(
         else:
             final_status = "FAILED"
 
-        # Save debug logs if debug_mode is enabled
-        # Uses LOCAL output directory for development debugging
         if app_config.agent.get("debug_mode", False):
             save_debug_streaming_logs(
                 execution_id=execution_id,
@@ -833,13 +804,20 @@ async def generate_with_websocket(
                 success=success,
             )
 
+        workspace_folder_url = (
+            workspace_folder_url_from_event
+            or _build_workspace_folder_url(output_dir_databricks)
+        )
+
         update_execution(
             execution_id,
             status=final_status,
             duration_seconds=duration,
             logs=all_events,
             notebooks=notebooks if notebooks else [],
-            workspace_folder=output_dir_databricks,
+            workspace_folder=workspace_folder_url,
+            rubric_url=rubric_url_from_event or None,
+            rubric_filename=rubric_filename_from_event or None,
             error_message=error_message,
             node_statuses=node_statuses,
             node_logs=node_logs,
@@ -1223,13 +1201,11 @@ async def generate_collect_events(
     
     config_dict = config.model_dump()
     app_config = get_app_config()
-    
-    # Override dataset.output_path from app_config
+
     if "dataset" in config_dict:
         config_dict["dataset"]["output_path"] = app_config.dataset_path
-    
+
     if mock:
-        # Mock mode - generate events without real agent
         events = []
         notebooks = []
         execution_id = str(uuid.uuid4())
@@ -1277,6 +1253,9 @@ async def generate_collect_events(
     
     success = False
     error_message = None
+    workspace_folder_url_from_event: str | None = None
+    rubric_url_from_event: str | None = None
+    rubric_filename_from_event: str | None = None
     
     try:
         # Collect all events
@@ -1293,10 +1272,18 @@ async def generate_collect_events(
                         "filename": metadata.get("filename", ""),
                         "path": metadata.get("workspace_path", ""),
                         "is_solution": metadata.get("is_solution", False),
+                        "workspace_url": metadata.get("workspace_url", ""),
                     })
                 
                 if event.get("event_type") == "workflow_end":
-                    success = event.get("metadata", {}).get("success", False)
+                    end_meta = event.get("metadata", {})
+                    success = end_meta.get("success", False)
+                    if end_meta.get("workspace_folder_url"):
+                        workspace_folder_url_from_event = end_meta["workspace_folder_url"]
+                    if end_meta.get("rubric_url"):
+                        rubric_url_from_event = end_meta["rubric_url"]
+                    if end_meta.get("rubric_filename"):
+                        rubric_filename_from_event = end_meta["rubric_filename"]
                 elif event.get("event_type") == "workflow_error":
                     error_message = event.get("content", "Unknown error")
                     
@@ -1312,12 +1299,19 @@ async def generate_collect_events(
         node_statuses, node_logs = compute_node_data_from_events(all_events)
         final_status = "COMPLETED" if success else "FAILED"
         
+        workspace_folder_url = (
+            workspace_folder_url_from_event
+            or _build_workspace_folder_url(output_dir_databricks)
+        )
+
         update_execution(
             execution_id,
             status=final_status,
             logs=all_events,
             notebooks=notebooks,
-            workspace_folder=output_dir_databricks,
+            workspace_folder=workspace_folder_url,
+            rubric_url=rubric_url_from_event or None,
+            rubric_filename=rubric_filename_from_event or None,
             error_message=error_message,
             node_statuses=node_statuses,
             node_logs=node_logs,

@@ -4,7 +4,7 @@ Implements parallel execution for SQL, Python, and Spark branches.
 """
 
 from .state import AgentState, create_initial_state
-from .workflow import compile_workflow, create_workflow, run_agent, run_agent_async
+from .workflow import compile_workflow, create_workflow, run_agent
 
 __all__ = [
     "AgentState",
@@ -12,5 +12,4 @@ __all__ = [
     "create_workflow",
     "compile_workflow",
     "run_agent",
-    "run_agent_async",
 ]

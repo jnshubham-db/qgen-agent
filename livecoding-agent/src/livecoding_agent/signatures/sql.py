@@ -198,7 +198,9 @@ class SQLQuestion(dspy.Signature):
         - concepts_to_test: list
         - question_number: integer
         - points: integer
-        - grading_criteria: markdown string explaining partial credit rules
+        - grading_criteria: a dictionary with two keys:
+            - "Summary": a concise one-line string summarising the main grading criterion
+            - "Partial_marking": a list of dicts, each with "points" (integer, negative for deductions) and "summary" (string). Leave as empty list [] if no partial credit rules apply. Only apply 1 partial marking rule if points is greater than 30.
         """
     )
 

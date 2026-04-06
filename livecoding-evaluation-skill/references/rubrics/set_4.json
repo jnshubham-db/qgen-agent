@@ -1,0 +1,63 @@
+{
+    "SQL": {
+      "1": {
+        "Points": 20,
+        "Grading Criteria": {
+          "Summary": "Teacher ↔ students (left join semantics); NULLs if no students — no partial.",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Totals and min/max/avg per teacher+subject; choose correct ORDER BY; NULLs when no students.",
+          "Partial_marking": []
+        }
+      },
+      "3": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Average mark per teacher; rank teachers by average.",
+          "Partial_marking": []
+        }
+      }
+    },
+    "Python": {
+      "1": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Numbers divisible by 7 and not multiple of 5 in [2000, 3200] — comma-separated.",
+          "Partial_marking": []
+        }
+      },
+      "2": {
+        "Points": 30,
+        "Grading Criteria": {
+          "Summary": "Factorial using lambda.",
+          "Partial_marking": [
+            { "points": 20, "summary": "Correct factorial computation" },
+            { "points": 10, "summary": "Uses lambda function (bonus)" }
+          ]
+        }
+      },
+      "3": {
+        "Points": 40,
+        "Grading Criteria": {
+          "Summary": "Dictionary of squares 1..n; print dictionary.",
+          "Partial_marking": [
+            { "points": 15, "summary": "Correct output via loops" },
+            { "points": 25, "summary": "Correct output via dict comprehension" }
+          ]
+        }
+      }
+    },
+    "Spark": {
+      "1": { "Points": 16.67, "Grading Criteria": { "Summary": "Remove additional broadcast during repartition", "Partial_marking": [] } },
+      "2": { "Points": 16.67, "Grading Criteria": { "Summary": "Add repartition separately; choose correct number", "Partial_marking": [] } },
+      "3": { "Points": 16.67, "Grading Criteria": { "Summary": "Broadcast correct dataframe", "Partial_marking": [] } },
+      "4": { "Points": 16.67, "Grading Criteria": { "Summary": "Set a non-trivial salt_factor value (e.g., 3–10) appropriate for skew mitigation.", "Partial_marking": [] } },
+      "5": { "Points": 16.67, "Grading Criteria": { "Summary": "Identify correct salting column", "Partial_marking": [] } },
+      "6": { "Points": 16.67, "Grading Criteria": { "Summary": "Use salt factor with rand() e.g., floor(rand() * salt_factor)", "Partial_marking": [] } },
+      "7": { "Points": 16.67, "Grading Criteria": { "Summary": "Apply salting formula to right rows using when()", "Partial_marking": [] } }
+    }
+}

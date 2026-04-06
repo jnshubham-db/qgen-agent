@@ -6,9 +6,12 @@ Handles deploying the LiveCoding Agent as a Databricks App, including:
 - Managing app deployments
 
 The deployment uses the same workspace path structure as validation and output:
-- {workspace_base_path}/app/     <- App deployment files (whls, app.yml, requirements.txt)
-- {workspace_base_path}/code/    <- Generated notebooks
-- {workspace_base_path}/validation/ <- Validation notebooks
+- {workspace_base_path}/app/              <- App deployment files (whls, app.yml, requirements.txt)
+- {workspace_base_path}/code/             <- Generated notebooks
+- {workspace_base_path}/validation/       <- Validation notebooks
+- {workspace_base_path}/eval/results/     <- Evaluation results
+- {workspace_base_path}/eval/imported_dbc/<- Imported DBC archives
+- {workspace_base_path}/eval/rubric_sets/ <- Rubric set JSON files
 
 Usage:
     from .deploy import deploy_databricks_app
@@ -29,11 +32,6 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from databricks.sdk import WorkspaceClient
-
-# Progress callback type: (resource_id: str, status: str, message: str) -> None
-ProgressCallback = Optional[Callable[[str, str, str], None]]
-# Action callback type: (action: str) -> None
-ActionCallback = Optional[Callable[[str], None]]
 from databricks.sdk.service.apps import (
     App,
     AppDeployment,
@@ -48,6 +46,8 @@ from databricks.sdk.service.workspace import ImportFormat, ObjectType
 
 from .logger import log_debug, log_error, log_info, log_warning
 
+ProgressCallback = Optional[Callable[[str, str, str], None]]
+ActionCallback = Optional[Callable[[str], None]]
 
 # Default serving endpoint for the app
 DEFAULT_SERVING_ENDPOINT = "databricks-claude-opus-4-5"
@@ -61,13 +61,12 @@ DEFAULT_SERVING_ENDPOINT = "databricks-claude-opus-4-5"
 PACKAGE_NAMES = [
     "livecoding-agent",      # Core agent library
     "livecoding-agent-app",  # FastAPI app
+    "evaluation-agent",      # Evaluation agent library
 ]
 
 # App.yml template for Databricks Apps
 # Note: env section is added dynamically by create_app_yml()
-# Using single worker to avoid WebSocket connection issues with multiprocessing across workers
-# Also setting timeout-keep-alive to a high value for long-running WebSocket connections
-APP_YML_COMMAND = '["uvicorn", "livecoding_agent_app.backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "300"]'
+APP_YML_COMMAND = '["uvicorn", "livecoding_agent_app.backend.app:app"]'
 
 
 # =============================================================================
@@ -89,30 +88,6 @@ class DeploymentResult:
 # =============================================================================
 # Local Package Discovery
 # =============================================================================
-
-def get_installed_package_location(package_name: str) -> Optional[Path]:
-    """Get the installation location of a package.
-    
-    Args:
-        package_name: Name of the installed package
-        
-    Returns:
-        Path to the package's dist-info or None if not found
-    """
-    try:
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "show", package_name],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        for line in result.stdout.split("\n"):
-            if line.startswith("Location:"):
-                return Path(line.split(":", 1)[1].strip())
-    except subprocess.CalledProcessError:
-        return None
-    return None
-
 
 def find_local_whl_files(search_paths: Optional[list[Path]] = None) -> list[Path]:
     """Find whl files for our packages in common locations.
@@ -140,6 +115,7 @@ def find_local_whl_files(search_paths: Optional[list[Path]] = None) -> list[Path
         # Also check subproject dist folders
         Path.cwd() / "livecoding-agent" / "dist",
         Path.cwd() / "livecoding-agent-app" / "dist",
+        Path.cwd() / "livecoding-agent-evaluation" / "dist",
     ]
     
     if search_paths:
@@ -162,29 +138,6 @@ def find_local_whl_files(search_paths: Optional[list[Path]] = None) -> list[Path
     
     return whl_files
 
-
-def get_package_version(package_name: str) -> Optional[str]:
-    """Get the version of an installed package.
-    
-    Args:
-        package_name: Name of the package
-        
-    Returns:
-        Version string or None if not found
-    """
-    try:
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "show", package_name],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        for line in result.stdout.split("\n"):
-            if line.startswith("Version:"):
-                return line.split(":", 1)[1].strip()
-    except subprocess.CalledProcessError:
-        return None
-    return None
 
 
 # =============================================================================
@@ -559,10 +512,7 @@ def get_app_service_principal(
     try:
         app = workspace_client.apps.get(name=app_name)
         
-        # Debug: Print the full app object to understand its structure
-        log_debug(f"App object: {app}")
-        log_debug(f"App attributes: {dir(app)}")
-        log_info(f"📋 App details - name: {app.name}, service_principal_id: {app.service_principal_id}, service_principal_name: {getattr(app, 'service_principal_name', 'N/A')}")
+        log_info(f"📋 App details - name: {app.name}, service_principal_id: {app.service_principal_id}")
         
         if not app.service_principal_id:
             log_warning(f"App {app_name} does not have a service principal ID")

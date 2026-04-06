@@ -1,7 +1,5 @@
 """Output-related Pydantic models."""
 
-from typing import Optional
-
 from pydantic import BaseModel, Field
 
 from .dataset import DatasetSchema
@@ -15,24 +13,6 @@ class NotebookOutput(BaseModel):
     content: str = Field(description="Notebook content in Python source format")
     section: str = Field(description="Section this notebook belongs to")
     is_answer: bool = Field(description="Whether this is an answer notebook")
-
-
-class ValidationResult(BaseModel):
-    """Result of validating a question-answer pair."""
-
-    passed: bool = Field(description="Whether validation passed")
-    error_message: Optional[str] = Field(
-        default=None,
-        description="Error message if validation failed",
-    )
-    execution_output: Optional[str] = Field(
-        default=None,
-        description="Output from execution",
-    )
-    suggestions: Optional[str] = Field(
-        default=None,
-        description="Suggestions for fixing the issue",
-    )
 
 
 class AgentOutput(BaseModel):
