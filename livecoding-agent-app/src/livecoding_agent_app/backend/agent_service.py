@@ -201,6 +201,7 @@ def get_running_execution_id() -> Optional[str]:
 NODE_NAME_TO_ID = {
     "generate_dataset": "gen_dataset",
     "validate_dataset": "val_dataset",
+    "dataset_validation": "val_dataset",
     "check_dataset": "check_dataset",
     "fix_dataset": "fix_dataset",
     "run_sql_branch": "gen_sql",
@@ -210,8 +211,11 @@ NODE_NAME_TO_ID = {
     "generate_python": "gen_py",
     "generate_spark": "gen_spark",
     "validate_sql": "val_sql",
+    "sql_validation": "val_sql",
     "validate_python": "val_py",
+    "python_validation": "val_py",
     "validate_spark": "val_spark",
+    "spark_validation": "val_spark",
     "check_sql": "check_sql",
     "check_python": "check_py",
     "check_spark": "check_spark",
@@ -238,7 +242,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "dataset" in lower:
         if "generate" in lower:
             return "gen_dataset"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_dataset"
         elif "check" in lower:
             return "check_dataset"
@@ -248,7 +252,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "sql" in lower:
         if "generate" in lower or "run" in lower:
             return "gen_sql"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_sql"
         elif "check" in lower:
             return "check_sql"
@@ -258,7 +262,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "python" in lower:
         if "generate" in lower or "run" in lower:
             return "gen_py"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_py"
         elif "check" in lower:
             return "check_py"
@@ -268,7 +272,7 @@ def map_event_node_to_graph_id(node_name: str | None) -> str | None:
     if "spark" in lower:
         if "generate" in lower or "run" in lower:
             return "gen_spark"
-        elif "validate" in lower:
+        elif "validate" in lower or "validation" in lower:
             return "val_spark"
         elif "check" in lower:
             return "check_spark"
